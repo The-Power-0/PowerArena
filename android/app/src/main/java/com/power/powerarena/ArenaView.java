@@ -108,8 +108,9 @@ final class ArenaView extends View {
             text(c,"TERRORISTS",991,186,20,T,true,Paint.Align.CENTER);
             text(c,Integer.toString(state.ct),289,315,126,INK,true,Paint.Align.CENTER);
             text(c,Integer.toString(state.t),991,315,126,INK,true,Paint.Align.CENTER);
-            text(c,"ROUND",640,214,16,MUTED,true,Paint.Align.CENTER);
-            text(c,Integer.toString(state.round),640,269,46,INK,true,Paint.Align.CENTER);
+            boolean completed=state.scene.startsWith("round_")||state.scene.startsWith("match_")||state.scene.equals("intermission");
+            text(c,state.scene.startsWith("match_")?"FINAL":"ROUND",640,214,16,MUTED,true,Paint.Align.CENTER);
+            text(c,Integer.toString(Math.max(1,state.ct+state.t+(completed?0:1))),640,269,46,INK,true,Paint.Align.CENTER);
             String headline=state.mvp.isEmpty()?headline(state.scene):"MVP  /  "+state.mvp.toUpperCase(Locale.ROOT);
             text(c,fit(headline,54,1170),640,426,54,accent,true,Paint.Align.CENTER);
             if(!state.mvp.isEmpty())text(c,headline(state.scene),640,462,20,INK,true,Paint.Align.CENTER);

@@ -34,7 +34,8 @@ final class ArenaState {
     static String label(JSONObject o,String k,int max) {
         String s=o.optString(k,"");
         if(o.isNull(k)) return "";
-        return s.replaceAll("[\\p{Cntrl}\\p{Cf}]", "").substring(0, Math.min(s.replaceAll("[\\p{Cntrl}\\p{Cf}]", "").length(),max));
+        s=s.replaceAll("[\\p{Cntrl}\\p{Cf}]", "");
+        return s.substring(0, Math.min(s.length(),max));
     }
     static ArenaState parse(String json) throws Exception {
         JSONObject o=new JSONObject(json);
