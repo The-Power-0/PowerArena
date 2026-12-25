@@ -26,11 +26,11 @@ final class DirectEngine {
     }
     private static boolean one(String s,String... values){return Arrays.asList(values).contains(s);}
     private static final class Frame {
-        final String map,mode,phase,roundPhase,team,winner;
+        final String map,mode,phase,roundPhase,team,winner,bomb;
         final int round,ct,t;
         final int[] stats;
-        Frame(String m,String mo,String p,String rp,String team,String winner,int r,int ct,int t,int[] stats){
-            map=m;mode=mo;phase=p;roundPhase=rp;this.team=team;this.winner=winner;round=r;this.ct=ct;this.t=t;this.stats=stats;
+        Frame(String m,String mo,String p,String rp,String team,String winner,String bomb,int r,int ct,int t,int[] stats){
+            map=m;mode=mo;phase=p;roundPhase=rp;this.team=team;this.winner=winner;this.bomb=bomb;round=r;this.ct=ct;this.t=t;this.stats=stats;
         }
         int total(){return ct+t;}
         boolean done(){return phase.equals("gameover")||one(phase,"live","intermission")&&roundPhase.equals("over");}
@@ -53,7 +53,11 @@ final class DirectEngine {
             for(int i=0;i<4;i++){v[i]=(int)number(s,keys[i],0,9999);valid&=v[i]>=0;}
             if(valid)stats=v;
         }
-        return new Frame(map,mode,phase,rp,team,winner,rn,ct,t,stats);
+        // Only globally announced round milestones, never the separate bomb object, site, carrier or timer.
+        String bomb=str(r,"bomb");
+        if(!("live".equals(phase)&&"live".equals(rp)&&"planted".equals(bomb))&&
+           !("over".equals(rp)&&one(bomb,"defused","exploded")))bomb="";
+        return new Frame(map,mode,phase,rp,team,winner,bomb,rn,ct,t,stats);
     }
     private boolean fresh(int i,long now){return frames[i]!=null&&received[i]>=0&&now-received[i]<=15000;}
     private void clearCards(){Arrays.fill(cards,null);roundKey=null;mvp=-1;}
@@ -103,6 +107,9 @@ final class DirectEngine {
                 int own=f.team.equals("CT")?f.ct:f.t,other=f.team.equals("CT")?f.t:f.ct;
                 scene=own>other?"match_win":own<other?"match_loss":"match_draw";
             }else if(f.phase.equals("intermission"))scene="intermission";
+            else if(f.bomb.equals("defused"))scene="bomb_defused";
+            else if(f.bomb.equals("exploded"))scene="bomb_exploded";
+            else if(f.bomb.equals("planted"))scene="bomb_planted";
             else if(f.roundPhase.equals("over"))scene=f.winner.equals(f.team)?"round_win":one(f.winner,"CT","T")?"round_loss":"round_over";
             else scene=f.roundPhase.equals("freezetime")?"freeze":"live";
         }

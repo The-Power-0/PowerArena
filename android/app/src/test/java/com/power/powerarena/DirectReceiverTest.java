@@ -75,4 +75,50 @@ public class DirectReceiverTest {
             c=request(port,"/api/v1/state",null);assertEquals(404,c.getResponseCode());c.disconnect();
         }
     }
+    @Test public void onlyPublicRoundBombMilestones() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        JSONObject p=packet(0,"live",1,0,0);assertTrue(e.ingest(0,p));
+        assertEquals("live",e.snapshot().scene); // separate bomb object is ignored
+        p.getJSONObject("round").put("bomb","planted");assertTrue(e.ingest(0,p));
+        assertEquals("bomb_planted",e.snapshot().scene);
+        p.getJSONObject("round").put("bomb","defused");e.ingest(0,p);assertEquals("live",e.snapshot().scene);
+        p.getJSONObject("round").put("phase","over");e.ingest(0,p);assertEquals("bomb_defused",e.snapshot().scene);
+        p.getJSONObject("round").put("bomb","exploded");e.ingest(0,p);assertEquals("bomb_exploded",e.snapshot().scene);
+    }
+    private JSONObject testPayload(String scene) throws Exception {
+        return new JSONObject().put("token",cfg.tokens[0]).put("scene",scene)
+            .put("ct",8).put("t",7).put("round",16).put("team","T").put("map","de_ancient").put("mvp",2)
+            .put("stats",new org.json.JSONArray("[[18,9,5,2],[14,11,7,1]]"));
+    }
+    @Test public void everySceneAndReplayAndInvalidData() throws Exception {
+        TestScene test=new TestScene();
+        for(String scene:ArenaState.SCENES){
+            assertTrue(test.accept(testPayload(scene),cfg));
+            ArenaState s=test.snapshot();assertEquals(scene,s.scene);assertEquals(16,s.round);assertEquals("T",s.team);
+        }
+        long id=test.snapshot().id;assertTrue(test.accept(testPayload("bomb_planted"),cfg));
+        assertTrue(test.snapshot().id>id);assertEquals("",test.snapshot().mvp);
+        assertFalse(test.accept(testPayload("not_a_scene"),cfg));
+        assertFalse(test.accept(testPayload("live").put("ct",-1),cfg));
+        assertFalse(test.accept(testPayload("live").put("round",1.5),cfg));
+        assertEquals("bomb_planted",test.snapshot().scene);
+    }
+    @Test public void simulatorModeIsolatedAndAuthenticated() throws Exception {
+        for(boolean testing:new boolean[]{false,true}){
+            try(DirectServer server=new DirectServer(cfg,"127.0.0.1",0,()->now,testing)){
+                server.start();for(int i=0;i<100&&!"LISTENING".equals(server.status);i++)Thread.sleep(20);
+                int port=server.boundPort();assertTrue(port>0);
+                HttpURLConnection c=request(port,"/test/primary",testPayload("bomb_planted").toString());
+                assertEquals(testing?200:404,c.getResponseCode());c.disconnect();
+                c=request(port,"/gsi/primary",packet(0,"live",4,2,1).toString());
+                assertEquals(testing?404:200,c.getResponseCode());c.disconnect();
+                if(testing){
+                    assertEquals("bomb_planted",server.testScene.snapshot().scene);assertEquals("idle",server.engine.snapshot().scene);
+                    c=request(port,"/test/secondary",testPayload("match_win").toString());assertEquals(403,c.getResponseCode());c.disconnect();
+                    assertEquals("bomb_planted",server.testScene.snapshot().scene);
+                    c=request(port,"/test/primary",testPayload("bad").toString());assertEquals(400,c.getResponseCode());c.disconnect();
+                }else assertEquals("idle",server.testScene.snapshot().scene);
+            }
+        }
+    }
 }

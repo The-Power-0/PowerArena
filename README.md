@@ -6,11 +6,11 @@
 
 LAN-first, cinematic match atmosphere for Counter-Strike 2 — part of the Power ecosystem.
 
-`0.3.0` standalone native Fire TV · Java · optional legacy web receiver
+`0.4.0` standalone native Fire TV · Java · optional legacy web receiver
 
 </div>
 
-## Standalone Fire TV (0.3.0)
+## Standalone Fire TV (0.4.0)
 
 PowerArena turns a spare TV into a dedicated ambient match display: a large score, animated CT/T atmospheres, buy phase, round and match results, halftime, completed-round player cards, and MVP spotlights when an incremental MVP can be established. It is deliberately **not a tactical companion**.
 
@@ -22,7 +22,7 @@ CS2 primary PC   ── authenticated GSI ──┐
 CS2 secondary PC ── authenticated GSI ──┘    receiver + native display
 ```
 
-1. Download the signed 0.3.0 APK from [Releases](https://github.com/The-Power-0/PowerArena/releases) and sideload with `adb install -r PowerArena-v0.3.0.apk`.
+1. Download the signed 0.4.0 APK from [Releases](https://github.com/The-Power-0/PowerArena/releases) and sideload with `adb install -r PowerArena-v0.4.0.apk`.
 2. Open PowerArena. Enter each player's 17-digit SteamID64 and name. Primary drives the match. Enable the secondary card only if both players always play on the same team in the same match. Select **Save / config links**.
 3. On each gaming PC, open the temporary setup URL displayed on the TV in a browser. Download the corresponding primary or secondary configuration. Copy `gamestate_integration_powerarena.cfg` to CS2's `game\csgo\cfg\` folder (Steam → CS2 → Properties → Installed Files → Browse). Leave all other GSI files alone.
 4. Select **Start arena**. Restart CS2 on both PCs. Test in a private match. Keep the app open; it listens only in the foreground. Press Select to open settings and see feed status or try Demo. Low-power mode targets 20 FPS.
@@ -31,6 +31,16 @@ CS2 secondary PC ── authenticated GSI ──┘    receiver + native display
 The receiver listens on the Fire TV's detected private IPv4 address, port 8787. It accepts bounded authenticated HTTP POSTs and exposes config downloads only while the settings screen is open, protected by a temporary randomly generated URL. GSI and setup use cleartext HTTP on a trusted LAN, not the internet. Do not port-forward, expose or reverse-proxy the receiver. Two distinct configured SteamIDs and tokens are required. No raw state endpoint, input control, screen capture, game memory access, or raw-data persistence.
 
 The dedicated signing key allows in-place updates. Fire TV hardware and live CS2 validation are pending; competitive-platform approval is not implied.
+
+## Test all animations without CS2 (0.4.0)
+
+1. Set up the app and download the normal PowerArena GSI file on your PC as above.
+2. On Fire TV, press Select, choose **PC animation test (simulated only)**, and confirm.
+3. Download and double-click [PowerArena-Test.bat](https://github.com/The-Power-0/PowerArena/releases). It automatically finds the PowerArena-specific config using Steam's libraries; if needed, drag the config onto the BAT or enter its path. It never reads or changes other GSI files.
+4. Type `help` to see commands, `auto` to walk through scenes, or manually send `score 8 7`, `round 16`, `side T`, `bomb_planted`, `bomb_defused`, `round_win`, `mvp 1`, `stats 1 18 9 5 2`, `replay`, etc. Use either PC's config to control the simulated view, including both fictional player cards.
+5. Type `quit` to reset the simulated screen and close the console. Press Select on the TV and choose Start arena to resume genuine game state. The simulator cannot edit the real display while live mode is active; test mode ignores real GSI and does not persist across exiting the app.
+
+Public bomb-event animations use only the existing round announcement field (`round.bomb`) when it indicates planted during a live round, or defused/exploded at completed round. No separate bomb subscription, location, exact timer, enemy data, or predictions are used. Actual CS2 compatibility of these events must still be tested.
 
 ## Legacy 0.1.0 web / 0.2.0 server-connected client
 

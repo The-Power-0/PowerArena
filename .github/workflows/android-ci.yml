@@ -7,6 +7,15 @@ on:
 permissions:
   contents: read
 jobs:
+  simulator:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Windows BAT config reader and JSON payload
+        shell: cmd
+        env:
+          POWERA_SELFTEST: '1'
+        run: call tools\PowerArena-Test.bat
   build:
     runs-on: ubuntu-latest
     steps:
@@ -30,11 +39,11 @@ jobs:
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$apk"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk" | tee badging.txt
           grep -F "package: name='com.power.powerarena'" badging.txt
-          grep -F "versionName='0.3.0'" badging.txt
+          grep -F "versionName='0.4.0'" badging.txt
           grep -F "sdkVersion:'23'" badging.txt
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml | grep -F 'android.intent.category.LEANBACK_LAUNCHER'
           mkdir -p dist
-          cp "$apk" dist/PowerArena-v0.3.0-CI-debug.apk
+          cp "$apk" dist/PowerArena-v0.4.0-CI-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: PowerArena-CI-debug-only

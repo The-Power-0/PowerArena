@@ -20,14 +20,14 @@ public final class MainActivity extends Activity {
     private DirectConfig config;
     private SharedPreferences prefs;
     private String ip="", setupKey="";
-    private boolean demo, lowPower, showingSettings, resumed;
+    private boolean demo, lowPower, showingSettings, resumed, testing;
     private int sceneIndex=3;
     private TextView info;
     private long nextNetworkCheck;
     private final Runnable demoTick=new Runnable(){
         public void run(){
             if(resumed && demo && !showingSettings){
-                sceneIndex=(sceneIndex+1)%9;arena.update(ArenaState.demo(sceneIndex),"DEMO");
+                sceneIndex=(sceneIndex+1)%ArenaState.DEMO_SCENES.length;arena.update(ArenaState.demo(sceneIndex),"DEMO");
                 handler.postDelayed(this,6500);
             }
         }
@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
             else if(!demo){
                 if(server==null)arena.update(ArenaState.idle(),"NO LAN");
                 else if(!"LISTENING".equals(server.status))arena.update(ArenaState.idle(),server.status);
+                else if(testing)arena.update(server.testScene.snapshot(),"TEST MODE");
                 else arena.update(server.engine.snapshot(),server.engine.receiving(0)?"CONNECTED":"WAITING FOR CS2");
             }
             handler.postDelayed(this,750);
@@ -80,9 +81,9 @@ public final class MainActivity extends Activity {
         if(!resumed||config==null||demo&&!showingSettings){closeServer();return;}
         String current=DirectServer.lanIp();
         if(!current.equals(ip)){closeServer();ip=current;}
-        if(server!=null&&"LISTENER ERROR".equals(server.status))closeServer();
+        if(server!=null&&("LISTENER ERROR".equals(server.status)||server.testing!=testing))closeServer();
         if(server==null&&!ip.isEmpty()){
-            server=new DirectServer(config,ip,DirectConfig.PORT,SystemClock::elapsedRealtime);
+            server=new DirectServer(config,ip,DirectConfig.PORT,SystemClock::elapsedRealtime,testing);
             server.setup(showingSettings?setupKey:"");server.start();
         }else if(server!=null)server.setup(showingSettings?setupKey:"");
     }
@@ -90,7 +91,7 @@ public final class MainActivity extends Activity {
         handler.removeCallbacks(liveTick);handler.removeCallbacks(demoTick);
         if(!resumed)return;
         nextNetworkCheck=0;ensureServer();handler.post(liveTick);
-        arena.configure(lowPower,demo);arena.running(!showingSettings);
+        arena.configure(lowPower,demo,testing);arena.running(!showingSettings);
         if(!showingSettings&&demo){arena.update(ArenaState.demo(sceneIndex),"DEMO");handler.postDelayed(demoTick,6500);}
     }
     private void display(){
@@ -109,7 +110,7 @@ public final class MainActivity extends Activity {
         e.setInputType(numeric?InputType.TYPE_CLASS_NUMBER:InputType.TYPE_CLASS_TEXT);return e;
     }
     private void settings(){
-        showingSettings=true;setupKey=DirectConfig.random(8);arena.running(false);immersive();
+        testing=false;showingSettings=true;setupKey=DirectConfig.random(8);arena.running(false);immersive();
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(36),dp(18),dp(36),dp(24));root.setBackgroundColor(0xff0b1424);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(root);
@@ -131,6 +132,7 @@ public final class MainActivity extends Activity {
         LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(LinearLayout.HORIZONTAL);
         Button save=button("Save / config links"),play=button("Start arena"),preview=button("Demo");
         buttons.addView(save,new LinearLayout.LayoutParams(0,-2,1));buttons.addView(play,new LinearLayout.LayoutParams(0,-2,1));buttons.addView(preview,new LinearLayout.LayoutParams(0,-2,1));root.addView(buttons);
+        Button test=button("PC animation test (simulated only)");root.addView(test);
         Button reset=button("Reset pairing tokens");root.addView(reset);
         save.setOnClickListener(v->{
             try{
@@ -151,6 +153,14 @@ public final class MainActivity extends Activity {
         });
         preview.setOnClickListener(v->{lowPower=power.isChecked();demo=true;sceneIndex=3;
             prefs.edit().putBoolean("low_power",lowPower).putBoolean("demo",true).apply();display();});
+        test.setOnClickListener(v->{
+            if(config==null){error.setText("Save player settings and download a config first.");return;}
+            new AlertDialog.Builder(this).setTitle("Start PC animation test?")
+                .setMessage("Real CS2 updates will be ignored until you exit test mode. Run PowerArena-Test.bat on either configured PC. Press Select to exit test mode.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Start test",(d,w)->{
+                    demo=false;testing=true;lowPower=power.isChecked();closeServer();display();
+                }).show();
+        });
         reset.setOnClickListener(v->{
             if(config==null)return;
             new AlertDialog.Builder(this).setTitle("Reset both pairing tokens?")
@@ -172,14 +182,14 @@ public final class MainActivity extends Activity {
             "\nPrivate LAN only. Download links close when you leave settings.");
     }
     @Override protected void onResume(){super.onResume();resumed=true;immersive();refresh();}
-    @Override protected void onPause(){resumed=false;handler.removeCallbacks(liveTick);handler.removeCallbacks(demoTick);arena.running(false);closeServer();super.onPause();}
+    @Override protected void onPause(){resumed=false;testing=false;handler.removeCallbacks(liveTick);handler.removeCallbacks(demoTick);arena.running(false);closeServer();super.onPause();}
     @Override protected void onDestroy(){closeServer();super.onDestroy();}
     @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)immersive();}
     @Override public boolean onKeyDown(int code,KeyEvent event){
         if(!showingSettings&&event.getRepeatCount()==0){
             if(code==KeyEvent.KEYCODE_DPAD_CENTER||code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_MENU){settings();return true;}
             if(demo&&(code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_DPAD_RIGHT)){
-                sceneIndex=(sceneIndex+(code==KeyEvent.KEYCODE_DPAD_RIGHT?1:8))%9;
+                sceneIndex=(sceneIndex+(code==KeyEvent.KEYCODE_DPAD_RIGHT?1:ArenaState.DEMO_SCENES.length-1))%ArenaState.DEMO_SCENES.length;
                 arena.update(ArenaState.demo(sceneIndex),"DEMO");handler.removeCallbacks(demoTick);handler.postDelayed(demoTick,6500);return true;
             }
         }

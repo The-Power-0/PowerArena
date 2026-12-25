@@ -11,6 +11,8 @@ import org.json.JSONObject;
 final class DirectServer implements AutoCloseable {
     private final DirectConfig config;
     final DirectEngine engine;
+    final boolean testing;
+    final TestScene testScene=new TestScene();
     private final String host;
     private final int port;
     private final ThreadPoolExecutor workers=new ThreadPoolExecutor(2,2,15,TimeUnit.SECONDS,
@@ -21,7 +23,10 @@ final class DirectServer implements AutoCloseable {
     private volatile String setupKey="";
     volatile String status="STARTING";
     DirectServer(DirectConfig cfg,String host,int port,DirectEngine.Clock clock){
-        this.config=cfg;this.host=host;this.port=port;engine=new DirectEngine(cfg,clock);
+        this(cfg,host,port,clock,false);
+    }
+    DirectServer(DirectConfig cfg,String host,int port,DirectEngine.Clock clock,boolean testing){
+        this.config=cfg;this.host=host;this.port=port;this.testing=testing;engine=new DirectEngine(cfg,clock);
     }
     void start(){Thread t=new Thread(this::listen,"arena-listener");t.setDaemon(true);t.start();}
     void setup(String key){setupKey=key==null?"":key;}
@@ -96,7 +101,8 @@ final class DirectServer implements AutoCloseable {
                 }
                 reply(out,404,null,null);return;
             }
-            int slot=req[1].equals("/gsi/primary")?0:req[1].equals("/gsi/secondary")?1:-1;
+            String prefix=testing?"/test/":"/gsi/";
+            int slot=req[1].equals(prefix+"primary")?0:req[1].equals(prefix+"secondary")?1:-1;
             if(!req[0].equals("POST")||slot<0){reply(out,404,null,null);return;}
             String size=headers.get("content-length");
             if(size==null||!size.matches("[0-9]{1,6}")){reply(out,400,null,null);return;}
@@ -111,7 +117,10 @@ final class DirectServer implements AutoCloseable {
             try{payload=new JSONObject(new String(body,StandardCharsets.UTF_8));}
             catch(Exception e){reply(out,400,null,null);return;}
             if(closed)return;
-            reply(out,engine.ingest(slot,payload)?200:403,null,null);
+            if(testing){
+                if(!DirectConfig.equal(config.tokens[slot],payload.optString("token",""))){reply(out,403,null,null);return;}
+                reply(out,testScene.accept(payload,config)?200:400,null,null);
+            }else reply(out,engine.ingest(slot,payload)?200:403,null,null);
         }catch(IOException|RuntimeException ignored){}finally{active.remove(c);}
     }
     private static void reply(OutputStream out,int code,String type,String body)throws IOException{
