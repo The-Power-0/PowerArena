@@ -129,7 +129,7 @@ final class ArenaView extends View {
             }
         }
         text(c,demo?"SIMULATED DEMO  •  LEFT / RIGHT: SCENE":"LOCAL  •  COMPETITIVE-CONSERVATIVE",48,693,15,MUTED,true,Paint.Align.LEFT);
-        text(c,"SELECT: SETTINGS    v0.2.0",1232,693,15,MUTED,true,Paint.Align.RIGHT);
+        text(c,"SELECT: SETTINGS    v0.3.0",1232,693,15,MUTED,true,Paint.Align.RIGHT);
         c.restore();
         if(active&&isShown())postInvalidateDelayed(lowPower?50:33);
     }

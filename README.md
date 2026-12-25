@@ -6,31 +6,35 @@
 
 LAN-first, cinematic match atmosphere for Counter-Strike 2 — part of the Power ecosystem.
 
-`0.2.0` native TV client · `0.1.0` compatible receiver · Python · Docker
+`0.3.0` standalone native Fire TV · Java · optional legacy web receiver
 
 </div>
 
-## What it does
+## Standalone Fire TV (0.3.0)
 
 PowerArena turns a spare TV into a dedicated ambient match display: a large score, animated CT/T atmospheres, buy phase, round and match results, halftime, completed-round player cards, and MVP spotlights when an incremental MVP can be established. It is deliberately **not a tactical companion**.
 
-PowerArena is independent. It does not install a desktop app, change game settings, write to WLED, call Home Assistant or HASS.Agent, control HDMI, or modify previous GSI configs. All existing automations remain in place.
-
-### Architecture
+**No Docker, server, Windows companion, Home Assistant integration or WLED changes are required for the native APK.**
 
 ```text
-CS2 on primary PC   ── authenticated GSI ──┐
-                                          ├── PowerArena (Ubuntu / Docker)
-CS2 on secondary PC ── authenticated GSI ──┘          │
-                                                     │ sanitized LAN state
-                                                     ▼
-                                             Full-screen TV display
+CS2 primary PC   ── authenticated GSI ──┐
+                                       ├── Fire TV: PowerArena APK
+CS2 secondary PC ── authenticated GSI ──┘    receiver + native display
 ```
 
-- Primary PC drives overall match scenes and scores.
-- Secondary PC cannot drive the live display or its transitions.
-- An optional shared-match setting allows the two players' own completed-round stats to appear together when the map, mode, round index, scores and team agree. GSI does not supply a verified common match ID; only enable this while the players are consistently on the **same team in the same match**.
-- No cloud service, raw-data storage, microphone, screen capture, game memory access, injection, or input automation.
+1. Download the signed 0.3.0 APK from [Releases](https://github.com/The-Power-0/PowerArena/releases) and sideload with `adb install -r PowerArena-v0.3.0.apk`.
+2. Open PowerArena. Enter each player's 17-digit SteamID64 and name. Primary drives the match. Enable the secondary card only if both players always play on the same team in the same match. Select **Save / config links**.
+3. On each gaming PC, open the temporary setup URL displayed on the TV in a browser. Download the corresponding primary or secondary configuration. Copy `gamestate_integration_powerarena.cfg` to CS2's `game\csgo\cfg\` folder (Steam → CS2 → Properties → Installed Files → Browse). Leave all other GSI files alone.
+4. Select **Start arena**. Restart CS2 on both PCs. Test in a private match. Keep the app open; it listens only in the foreground. Press Select to open settings and see feed status or try Demo. Low-power mode targets 20 FPS.
+5. Reserve the Fire TV's LAN address in your router; if its IP changes, download fresh configs. If upgrading from 0.2.0, replace only the old **PowerArena** config on each PC. No old Docker receiver is needed. Reset pairing tokens in the TV settings only if needed; this invalidates both old configs.
+
+The receiver listens on the Fire TV's detected private IPv4 address, port 8787. It accepts bounded authenticated HTTP POSTs and exposes config downloads only while the settings screen is open, protected by a temporary randomly generated URL. GSI and setup use cleartext HTTP on a trusted LAN, not the internet. Do not port-forward, expose or reverse-proxy the receiver. Two distinct configured SteamIDs and tokens are required. No raw state endpoint, input control, screen capture, game memory access, or raw-data persistence.
+
+The dedicated signing key allows in-place updates. Fire TV hardware and live CS2 validation are pending; competitive-platform approval is not implied.
+
+## Legacy 0.1.0 web / 0.2.0 server-connected client
+
+The original Python receiver and web display remain available for existing deployments and HDMI browser usage. The following sections describe that **optional legacy** workflow, not the standalone 0.3.0 APK.
 
 ## Preview without a game or credentials
 
@@ -153,12 +157,13 @@ node --check powerarena/web/app.js
 
 - **0.1.0:** standalone receiver, conservative projection, TV web display, synthetic demo, Docker and tests.
 - **0.2.0:** native Fire TV client, local connection setup and automatic reconnect; Fire Stick Lite profiling pending.
-- **0.3.0:** richer cinematic scenes and map atmosphere with original graphics; keep existing room lighting independent.
+- **0.3.0:** self-contained native GSI receiver and direct PC config downloads.
+- **Later:** richer cinematic scenes and map atmosphere with original graphics; keep existing room lighting independent.
 - **Later:** optional TV-launch coordination and post-match session history, subject to approval. No changes to existing CS2/HASS.Agent/WLED setup.
 
 This is an independent project, not affiliated with Valve or FACEIT.
 
-## Native Android / Fire TV client (0.2.0)
+## Legacy native Android / Fire TV client (0.2.0)
 
 The optional native APK uses the existing 0.1.0 receiver; **no server update is required**. It is built from Java with Android Canvas (no WebView, native libraries or external runtime dependencies). Target devices include Fire TV Stick Lite running Android-compatible Fire OS 7, with minimum Android API 23. Actual device performance remains to be tested.
 

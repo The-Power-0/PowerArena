@@ -1,0 +1,78 @@
+package com.power.powerarena;
+import org.json.JSONObject;
+import org.junit.Test;
+import static org.junit.Assert.*;
+import java.net.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+
+public class DirectReceiverTest {
+    private final DirectConfig cfg=new DirectConfig(new String[]{"Jason","Sadie"},
+        new String[]{"76561198000000001","76561198000000002"},
+        new String[]{"a".repeat(64),"b".repeat(64)},true);
+    private long now=100;
+    private JSONObject packet(int slot,String phase,int ct,int t,int mvp) throws Exception {
+        return new JSONObject().put("auth",new JSONObject().put("token",cfg.tokens[slot]))
+            .put("provider",new JSONObject().put("appid",730).put("steamid",cfg.ids[slot]).put("timestamp",1000+ct+t))
+            .put("map",new JSONObject().put("name","de_mirage").put("mode","competitive").put("phase","live").put("round",ct+t)
+                .put("team_ct",new JSONObject().put("score",ct)).put("team_t",new JSONObject().put("score",t)))
+            .put("round",new JSONObject().put("phase",phase).put("win_team","CT"))
+            .put("player",new JSONObject().put("steamid",cfg.ids[slot]).put("activity","playing").put("team","CT")
+                .put("match_stats",new JSONObject().put("kills",9).put("deaths",2).put("assists",3).put("mvps",mvp).put("score",20))
+                .put("state",new JSONObject().put("health",1)))
+            .put("bomb",new JSONObject().put("state","planted"));
+    }
+    @Test public void primaryOwnsDisplayAndLiveStatsNeverExposed() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        assertTrue(e.ingest(1,packet(1,"live",5,4,0)));assertEquals("idle",e.snapshot().scene);
+        assertTrue(e.ingest(0,packet(0,"live",2,1,0)));ArenaState s=e.snapshot();
+        assertEquals("live",s.scene);assertEquals(2,s.ct);assertNull(s.cards[0].stats);assertNull(s.cards[1].stats);
+    }
+    @Test public void completedRoundAndMvpThenFreezeCards() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        e.ingest(1,packet(1,"over",1,0,0));e.ingest(0,packet(0,"over",1,0,0));
+        ArenaState a=e.snapshot();assertEquals("round_win",a.scene);assertNotNull(a.cards[1].stats);assertEquals("",a.mvp);
+        e.ingest(0,packet(0,"over",2,0,1));e.ingest(1,packet(1,"over",2,0,0));
+        assertEquals("Jason",e.snapshot().mvp);
+        e.ingest(0,packet(0,"live",2,0,5));assertEquals("",e.snapshot().mvp);
+        assertEquals(1,e.snapshot().cards[0].stats[3]);
+    }
+    @Test public void credentialsSpectatorAndStaleFailClosed() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        JSONObject wrong=packet(0,"live",1,0,0);wrong.getJSONObject("auth").put("token","bad");
+        assertFalse(e.ingest(0,wrong));assertEquals("idle",e.snapshot().scene);
+        e.ingest(0,packet(0,"live",1,0,0));assertEquals("live",e.snapshot().scene);
+        JSONObject spectating=packet(0,"live",1,0,0);spectating.getJSONObject("player").put("steamid",cfg.ids[1]);
+        assertTrue(e.ingest(0,spectating));assertEquals("idle",e.snapshot().scene);
+        e.ingest(0,packet(0,"live",1,0,0));now+=15001;assertEquals("idle",e.snapshot().scene);
+    }
+    @Test public void secondaryRequiresMatchingRoundAndOptIn() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        e.ingest(0,packet(0,"over",2,0,0));e.ingest(1,packet(1,"over",1,0,0));assertNull(e.snapshot().cards[1].stats);
+        DirectConfig no=new DirectConfig(cfg.names,cfg.ids,cfg.tokens,false);
+        e=new DirectEngine(no,()->now);e.ingest(0,packet(0,"over",2,0,0));e.ingest(1,packet(1,"over",2,0,0));assertNull(e.snapshot().cards[1].stats);
+    }
+    private HttpURLConnection request(int port,String path,String content) throws Exception {
+        HttpURLConnection c=(HttpURLConnection)new URL("http://127.0.0.1:"+port+path).openConnection();
+        c.setConnectTimeout(2000);c.setReadTimeout(2000);
+        if(content!=null){c.setRequestMethod("POST");c.setDoOutput(true);byte[] b=content.getBytes(StandardCharsets.UTF_8);
+            c.setFixedLengthStreamingMode(b.length);try(OutputStream out=c.getOutputStream()){out.write(b);}}
+        return c;
+    }
+    @Test public void realHttpIngressAndConfigurationGate() throws Exception {
+        try(DirectServer server=new DirectServer(cfg,"127.0.0.1",0,()->now)){
+            server.setup("testcode");server.start();
+            for(int i=0;i<100&&!"LISTENING".equals(server.status);i++)Thread.sleep(20);
+            assertEquals("LISTENING",server.status);int port=server.boundPort();
+            HttpURLConnection c=request(port,"/setup/testcode/primary",null);
+            assertEquals(200,c.getResponseCode());String text=new String(c.getInputStream().readAllBytes(),StandardCharsets.UTF_8);
+            assertTrue(text.contains(cfg.tokens[0]));assertFalse(text.contains(cfg.tokens[1]));assertFalse(text.contains("allplayers"));c.disconnect();
+            c=request(port,"/setup/wrong/primary",null);assertEquals(404,c.getResponseCode());c.disconnect();
+            server.setup("");c=request(port,"/setup/testcode/primary",null);assertEquals(404,c.getResponseCode());c.disconnect();
+            c=request(port,"/gsi/primary",packet(0,"live",4,2,1).toString());assertEquals(200,c.getResponseCode());c.disconnect();
+            assertEquals(4,server.engine.snapshot().ct);assertNull(server.engine.snapshot().cards[0].stats);
+            c=request(port,"/gsi/secondary",packet(0,"live",4,2,1).toString());assertEquals(403,c.getResponseCode());c.disconnect();
+            c=request(port,"/api/v1/state",null);assertEquals(404,c.getResponseCode());c.disconnect();
+        }
+    }
+}
