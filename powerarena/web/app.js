@@ -106,11 +106,11 @@ function showDemo(mode){
       {name:"Player Two",stats:{kills:15,deaths:11,assists:6,mvps:4}}
     ]
   },"DEMO");
-  document.querySelectorAll("[data-demo]").forEach(b=>b.classList.toggle("active",b.dataset.demo===(mvp?"mvp":mode)));
+  document.querySelectorAll("#demo-controls button[data-demo]").forEach(b=>b.classList.toggle("active",b.dataset.demo===(mvp?"mvp":mode)));
 }
 if(demo){
   arena.dataset.demo="true";$("demo-controls").hidden=false;
-  document.querySelectorAll("[data-demo]").forEach(b=>b.addEventListener("click",()=>showDemo(b.dataset.demo)));
+  document.querySelectorAll("#demo-controls button[data-demo]").forEach(b=>b.addEventListener("click",()=>showDemo(b.dataset.demo)));
   showDemo("live");
 }else{setState(idle(),"CONNECTING");poll();}
 $("fullscreen").addEventListener("click",()=>{

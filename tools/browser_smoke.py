@@ -47,9 +47,9 @@ def main():
                     ("mvp","ROUND WON"), ("match_win","VICTORY"), ("idle","POWERARENA")
                 ]:
                     page.locator(f'[data-demo="{scene}"]').click()
-                    page.wait_for_function(
-                        '(expected)=>document.querySelector("#headline").textContent===expected',
-                        arg=expected)
+                    actual = page.locator("#headline").text_content()
+                    assert actual == expected, (w, h, scene, expected, actual, errors)
+                    print(f"{w}x{h}: {scene} PASS", flush=True)
                     if scene == "mvp":
                         assert page.locator("#mvp").is_visible()
                     if scene == "idle":
