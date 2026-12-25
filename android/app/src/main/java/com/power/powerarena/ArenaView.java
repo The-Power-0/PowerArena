@@ -17,6 +17,8 @@ final class ArenaView extends View {
     private final Shader blue=new RadialGradient(160,260,650,new int[]{0x4a146eb8,0x00061018},null,Shader.TileMode.CLAMP);
     private final Shader orange=new RadialGradient(1120,260,650,new int[]{0x40b34c13,0x00061018},null,Shader.TileMode.CLAMP);
     private ArenaState state=ArenaState.idle();
+    private final HypeTracker hype=new HypeTracker();
+    private String hypeLabel="";
     private String status="CONNECTING";
     private long changed=SystemClock.uptimeMillis(),scoreChanged=changed;
     private boolean active,lowPower,demo,testing;
@@ -32,7 +34,7 @@ final class ArenaView extends View {
         if(next.id!=state.id||!next.scene.equals(state.scene)||!next.team.equals(state.team)||!message.equals(status)){
             changed=now;oldShade=shade;shade=color(next);glow=makeGlow(shade);
         }
-        state=next;status=message;invalidate();
+        hypeLabel=hype.update(next,message);state=next;status=message;invalidate();
     }
     private static int color(ArenaState s){
         if(!s.mvp.isEmpty())return 0xffffcc72;
@@ -90,14 +92,32 @@ final class ArenaView extends View {
             float x=(j*197.1f+time*(2+j%5)*7)%1280f,y=(j*97.3f-time*(3+j%4)*5+20000)%720f;
             solid(alpha(j%3==0?T:accent,18+j%4*12));c.drawCircle(x,y,1.2f+j%3*.55f,p);
         }
-        // Gentle transition bloom, never rapid flashing.
-        if(age<2.4f&&!state.scene.equals("live")&&!state.scene.equals("idle")){
-            float progress=ease(age/2.4f);float r=60+760*progress;
-            stroke(alpha(accent,(int)(76*(1-progress))),4);c.drawCircle(640,380,r,p);
-            stroke(alpha(accent,(int)(38*(1-progress))),2);c.drawCircle(640,380,r*.78f,p);
+        // Distinct event choreography, bounded and time-based; no strobe or hidden timer.
+        float progress=ease(age/2.4f);
+        if(age<2.4f){
+            int fade=(int)(105*(1-progress));
+            switch(state.scene){
+                case "warmup":case "freeze":case "live":
+                    for(int i=0;i<4;i++){float reach=640*progress+i*18;line(c,alpha(accent,fade),3,640-reach,95+i*14,640+reach,95+i*14);}
+                    break;
+                case "bomb_planted":case "bomb_defused":case "bomb_exploded":
+                    for(int i=0;i<3;i++){float r=55+700*progress+i*36;stroke(alpha(accent,fade/(i+1)),4-i);c.drawCircle(640,380,r,p);}
+                    break;
+                case "intermission":
+                    for(int i=0;i<5;i++){float x=progress*1340-30+i*45;line(c,alpha(CT,fade),9,x,90,x-220,670);
+                        line(c,alpha(T,fade),9,1280-x,90,1500-x,670);}
+                    break;
+                case "round_loss":case "match_loss":
+                    for(int i=0;i<5;i++){float y=150+i*100+progress*80;line(c,alpha(accent,fade/2),2,40,y,1240,y);}
+                    break;
+                case "round_win":case "match_win":case "match_draw":case "round_over":
+                    float r=80+790*progress;stroke(alpha(accent,fade),5);c.drawCircle(640,380,r,p);
+                    stroke(alpha(accent,fade/2),2);c.drawCircle(640,380,r*.75f,p);break;
+                default:break;
+            }
         }
         if(celebration()&&age<5f){
-            int n=lowPower?20:60;
+            int n=lowPower?20:state.scene.equals("match_win")?100:60;
             for(int i=0;i<n;i++){
                 float theta=(float)(i*2.39996),velocity=60+(i%9)*19;
                 float x=640+(float)Math.cos(theta)*velocity*age,y=380+(float)Math.sin(theta)*velocity*age+24*age*age;
@@ -137,6 +157,7 @@ final class ArenaView extends View {
         if(!state.mvp.isEmpty()){sub=title+"  •  ROUND MVP";title=state.mvp.toUpperCase(Locale.ROOT);}
         text(c,fit(title,49,648),640,y+59,49,accent,true,Paint.Align.CENTER);
         text(c,sub,640,y+87,16,MUTED,true,Paint.Align.CENTER);
+        if(!hypeLabel.isEmpty()){round(c,0xea182233,437,365,843,390,8);text(c,fit(hypeLabel.toUpperCase(Locale.ROOT),16,380),640,383,16,0xffffcc72,true,Paint.Align.CENTER);}
         // Geometric wings animate outwards behind the lockup.
         float wing=245*ease(age/.7f);
         line(c,alpha(accent,130),3,275,y+52,275-wing,y+52);
@@ -191,7 +212,7 @@ final class ArenaView extends View {
             for(int i=0;i<state.cards.length;i++)card(c,state.cards[i],i,accent,age);
         }
         text(c,testing?"SIMULATED TEST  •  REAL GSI DISABLED":demo?"SIMULATED DEMO  •  LEFT / RIGHT: SCENE":"LOCAL  •  MATCH ATMOSPHERE",43,686,15,MUTED,true,Paint.Align.LEFT);
-        text(c,"SELECT: SETTINGS    v0.4.0",1236,686,15,MUTED,true,Paint.Align.RIGHT);
+        text(c,"SELECT: SETTINGS    v0.5.0",1236,686,15,MUTED,true,Paint.Align.RIGHT);
         c.restore();
         if(active&&isShown())postInvalidateDelayed(lowPower?50:33);
     }
