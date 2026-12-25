@@ -46,6 +46,7 @@ jobs:
           cd ..
           apk=android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs "$apk" | tee signer.txt
+          grep -Fi "Signer #1 certificate SHA-256 digest: 2a9d837436638bbf5ee4f90894dfa06edf3fc10436214de64b2d7444c33a5c52" signer.txt
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk" | tee badging.txt
           grep -F "package: name='com.power.powerarena'" badging.txt
           grep -F "versionName='0.2.0'" badging.txt
