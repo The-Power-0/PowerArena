@@ -1,0 +1,28 @@
+name: PowerArena CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test receiver, fair-play projection and HTTP API
+        run: python -m unittest discover -s tests -v
+      - name: Check TV client syntax
+        run: node --check powerarena/web/app.js
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Test TV scene rendering at 1080p and 720p
+        run: python tools/browser_smoke.py
+      - name: Build container
+        run: docker build -t powerarena:ci .

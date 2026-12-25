@@ -1,2 +1,159 @@
-# PowerArena
-LAN-first Counter-Strike 2 arena display with conservative GSI filtering and cinematic match atmosphere.
+<div align="center">
+
+# ⚡ PowerArena
+
+**Make your game room feel like an esports arena.**
+
+LAN-first, cinematic match atmosphere for Counter-Strike 2 — part of the Power ecosystem.
+
+`0.1.0` · Python · Docker · TV-first web display
+
+</div>
+
+## What it does
+
+PowerArena turns a spare TV into a dedicated ambient match display: a large score, animated CT/T atmospheres, buy phase, round and match results, halftime, completed-round player cards, and MVP spotlights when an incremental MVP can be established. It is deliberately **not a tactical companion**.
+
+PowerArena is independent. It does not install a desktop app, change game settings, write to WLED, call Home Assistant or HASS.Agent, control HDMI, or modify previous GSI configs. All existing automations remain in place.
+
+### Architecture
+
+```text
+CS2 on primary PC   ── authenticated GSI ──┐
+                                          ├── PowerArena (Ubuntu / Docker)
+CS2 on secondary PC ── authenticated GSI ──┘          │
+                                                     │ sanitized LAN state
+                                                     ▼
+                                             Full-screen TV display
+```
+
+- Primary PC drives overall match scenes and scores.
+- Secondary PC cannot drive the live display or its transitions.
+- An optional shared-match setting allows the two players' own completed-round stats to appear together when the map, mode, round index, scores and team agree. GSI does not supply a verified common match ID; only enable this while the players are consistently on the **same team in the same match**.
+- No cloud service, raw-data storage, microphone, screen capture, game memory access, injection, or input automation.
+
+## Preview without a game or credentials
+
+Requires Python 3.10+ and a browser. No pip dependencies.
+
+```sh
+python3 tools/preview.py
+```
+
+Open **http://127.0.0.1:8787/?demo=1** on the same computer. Click scenes to preview animations. Press F or the fullscreen button. Demo is browser-local and clearly marked; it never changes the live receiver's state.
+
+## Install on the server (Ubuntu + Docker Compose)
+
+### 1. Generate separate PowerArena configurations
+
+Download or clone the project to your server. Python 3.10+ is required for setup, not a PC agent.
+
+```sh
+git clone https://github.com/The-Power-0/PowerArena.git
+cd PowerArena
+python3 -m powerarena init \
+  --server-url http://192.168.1.10:8787 \
+  --names "Player One" "Player Two" \
+  --steamids PRIMARY_STEAMID64 SECONDARY_STEAMID64 \
+  --shared-match
+```
+
+Replace the example address with your Ubuntu server's LAN IP and the two placeholders with the individual 17-digit numeric SteamID64 values. Names are display labels. The first listed player is the primary. Omit `--shared-match` to disable the secondary card's statistics. Use your own Steam profile's account data or a verified SteamID64 lookup. Do not use a friend code or password.
+
+This creates three new files without overwriting anything:
+
+- `config/arena.json` — the receiver's private configuration and generated tokens.
+- `config/primary/gamestate_integration_powerarena.cfg` — primary PC only.
+- `config/secondary/gamestate_integration_powerarena.cfg` — secondary PC only.
+
+Keep all three files private. Each GSI configuration contains a unique token. Generated config is ignored by Git and excluded from Docker images.
+
+### 2. Start the independent container
+
+In the same folder, run (replace the IP with the same server LAN address):
+
+```sh
+printf 'POWERARENA_BIND=%s\nPOWERARENA_UID=%s\nPOWERARENA_GID=%s\n' \
+  192.168.1.10 "$(id -u)" "$(id -g)" > .env
+docker compose up -d --build
+docker compose ps
+curl http://192.168.1.10:8787/health
+```
+
+Use a new, dedicated folder; do not overwrite an existing `.env` from another project. The binding defaults to localhost if omitted, intentionally. Do not forward this port, expose it publicly, set up UPnP, or reverse-proxy it to the internet. The display API is read-only but unauthenticated on your trusted LAN; GSI tokens are sent over local HTTP. Use a private network or configure HTTPS with a valid certificate if needed. Check that TCP 8787 is unused and accessible only on your trusted LAN.
+
+Alternatively run directly from the source folder without Docker:
+
+```sh
+python3 -m powerarena serve --host 192.168.1.10 --port 8787
+```
+
+### 3. Add one file on each gaming PC
+
+In Steam, open CS2's Properties → Installed Files → Browse. Navigate to:
+
+```text
+game\csgo\cfg\
+```
+
+Copy the correct player's generated `gamestate_integration_powerarena.cfg` there. It is a **new** file, independent of all other `gamestate_integration_*.cfg` files. Never replace or delete the configuration for existing lighting.
+
+Restart CS2 on both PCs. Validate in a private/practice game before trying matchmaking. If an existing integration stops working, remove only the PowerArena file and restart CS2; report the conflict before proceeding.
+
+### 4. Open the TV display
+
+- Fire TV Stick: open the server URL in Amazon Silk if available, and use the browser's full-screen/TV viewing mode where supported. The web display does not require an Android app.
+- PC HDMI: use Windows Extend (not Duplicate), open the server URL, move the browser to the TV, and press F11 or F.
+- From either device, append `/?demo=1` to test animations before a match. Return to `/` for actual gameplay.
+
+PowerArena renders on the viewing device. Fire TV is the intended eventual host; HDMI is a convenient fallback and uses a small amount of PC rendering capacity. The display uses one internally capped 960×540 canvas and targets a maximum 30 FPS, with responsive text rendered separately. Actual Fire TV Stick Lite performance and browser feature compatibility are not validated yet.
+
+## Competitive-conservative behavior
+
+PowerArena subscribes only to provider, map, round, player identity and own match stats. The server explicitly projects known fields into its output schema rather than forwarding GSI JSON.
+
+| Data | Policy in 0.1.0 |
+| --- | --- |
+| Map, score, broad phase, own side | Primary source only |
+| Completed-round kills/deaths/assists/MVP totals | Own identity only, sampled at round end |
+| Secondary completed-round totals | Explicit shared-match opt-in; matching completed-round/side checks |
+| Live individual statistics | Not retained or displayed |
+| Spectated players, enemy data, positions, weapons, health, grenades, bomb state/timers, exact phase timing | Not requested or projected |
+| Inputs, recommendations, alerts, sound cues | Never |
+| Persistent raw payloads or access logs | None |
+
+If the primary GSI says the currently viewed player is not the owner, the player is in a menu, the source identity is invalid, or an active feed is absent for more than 15 seconds, the display falls back to idle or rejects the packet. This means it may intentionally go idle while spectating after death. Stats may be missing if no completed-round report is received. GSI is not proof of league permission: verify the external-display policy of FACEIT, tournaments and other competitive platforms before using PowerArena there. Leave it off if there is uncertainty.
+
+The default is conservative; there is no tactical/unrestricted mode.
+
+## Local API
+
+- `GET /health`: container liveness.
+- `GET /api/v1/state`: only the sanitized display state. `scene_id` increments on scene changes; the browser polls every 750 ms.
+- `POST /gsi/primary`, `POST /gsi/secondary`: authenticated GSI ingestion.
+
+No raw endpoint, public control interface, or commands to other devices.
+
+## Stop or roll back
+
+```sh
+docker compose down
+```
+
+Remove **only** `gamestate_integration_powerarena.cfg` from each CS2 cfg folder; restart the game. Existing GSI, HASS.Agent, WLED and Home Assistant are untouched.
+
+## Development
+
+```sh
+python3 -m unittest discover -s tests -v
+node --check powerarena/web/app.js
+```
+
+### Roadmap
+
+- **0.1.0:** standalone receiver, conservative projection, TV web display, synthetic demo, Docker and tests.
+- **0.2.0:** native Fire TV client and Fire Stick Lite profiling; local connection setup.
+- **0.3.0:** richer cinematic scenes and map atmosphere with original graphics; keep existing room lighting independent.
+- **Later:** optional TV-launch coordination and post-match session history, subject to approval. No changes to existing CS2/HASS.Agent/WLED setup.
+
+This is an independent project, not affiliated with Valve or FACEIT.

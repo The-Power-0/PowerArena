@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>PowerArena</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main class="arena" id="arena" data-scene="idle" data-team="CT">
+    <canvas id="atmosphere" aria-hidden="true"></canvas>
+    <div class="vignette"></div>
+    <div class="edge edge-top"></div><div class="edge edge-bottom"></div>
+    <header>
+      <div class="brand"><span class="brand-mark" aria-hidden="true">ϟ</span><span>POWER<span class="brand-accent">ARENA</span></span></div>
+      <div class="match-meta"><span id="map-name">GAME ROOM</span><span class="meta-dot"></span><span id="game-mode">COUNTER-STRIKE 2</span></div>
+      <div class="connection"><span class="connection-dot" id="connection-dot"></span><span id="connection-text">CONNECTING</span></div>
+    </header>
+    <section class="center">
+      <div class="eyebrow" id="eyebrow">THE POWER • GAME ROOM</div>
+      <div class="scoreboard" id="scoreboard" hidden>
+        <div class="side ct"><div class="side-name">COUNTER-TERRORISTS</div><div class="score" id="score-ct">0</div></div>
+        <div class="middle"><div class="round-label" id="round-label">ROUND 1</div><span class="versus">:</span><div class="round-track" id="round-track" aria-hidden="true"></div></div>
+        <div class="side t"><div class="side-name">TERRORISTS</div><div class="score" id="score-t">0</div></div>
+      </div>
+      <div class="headline" id="headline">POWERARENA</div>
+      <div class="subtitle" id="subtitle">Waiting for your match</div>
+      <div class="mvp" id="mvp" hidden></div>
+    </section>
+    <section class="player-row" aria-label="Completed round statistics" id="player-row" hidden>
+      <article class="player-card" id="player-0">
+        <div class="player-name">PLAYER ONE</div><div class="player-caption">LAST COMPLETED ROUND</div>
+        <div class="statistics"><div><strong data-stat="kills">—</strong><span>KILLS</span></div><div><strong data-stat="deaths">—</strong><span>DEATHS</span></div><div><strong data-stat="assists">—</strong><span>ASSISTS</span></div><div><strong data-stat="mvps">—</strong><span>MVP</span></div></div>
+      </article>
+      <article class="player-card" id="player-1">
+        <div class="player-name">PLAYER TWO</div><div class="player-caption">LAST COMPLETED ROUND</div>
+        <div class="statistics"><div><strong data-stat="kills">—</strong><span>KILLS</span></div><div><strong data-stat="deaths">—</strong><span>DEATHS</span></div><div><strong data-stat="assists">—</strong><span>ASSISTS</span></div><div><strong data-stat="mvps">—</strong><span>MVP</span></div></div>
+      </article>
+    </section>
+    <footer><span>LOCAL MATCH DISPLAY</span><span id="footer-status">COMPETITIVE-CONSERVATIVE</span><span id="version">v0.1.0</span></footer>
+    <nav id="demo-controls" hidden aria-label="Demo scene controls">
+      <span>SIMULATED MATCH</span>
+      <button data-demo="idle">Idle</button><button data-demo="warmup">Warmup</button><button data-demo="freeze">Buy</button><button data-demo="live">Live</button><button data-demo="round_win">Win</button><button data-demo="round_loss">Loss</button><button data-demo="mvp">MVP</button><button data-demo="match_win">Victory</button><button data-demo="team">Switch team</button>
+      <a href="/">Live display</a>
+    </nav>
+    <button class="fullscreen" id="fullscreen" aria-label="Toggle fullscreen" title="Fullscreen">⛶</button>
+  </main>
+</body>
+</html>
