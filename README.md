@@ -6,7 +6,7 @@
 
 LAN-first, cinematic match atmosphere for Counter-Strike 2 — part of the Power ecosystem.
 
-`0.1.0` · Python · Docker · TV-first web display
+`0.2.0` native TV client · `0.1.0` compatible receiver · Python · Docker
 
 </div>
 
@@ -152,8 +152,29 @@ node --check powerarena/web/app.js
 ### Roadmap
 
 - **0.1.0:** standalone receiver, conservative projection, TV web display, synthetic demo, Docker and tests.
-- **0.2.0:** native Fire TV client and Fire Stick Lite profiling; local connection setup.
+- **0.2.0:** native Fire TV client, local connection setup and automatic reconnect; Fire Stick Lite profiling pending.
 - **0.3.0:** richer cinematic scenes and map atmosphere with original graphics; keep existing room lighting independent.
 - **Later:** optional TV-launch coordination and post-match session history, subject to approval. No changes to existing CS2/HASS.Agent/WLED setup.
 
 This is an independent project, not affiliated with Valve or FACEIT.
+
+## Native Android / Fire TV client (0.2.0)
+
+The optional native APK uses the existing 0.1.0 receiver; **no server update is required**. It is built from Java with Android Canvas (no WebView, native libraries or external runtime dependencies). Target devices include Fire TV Stick Lite running Android-compatible Fire OS 7, with minimum Android API 23. Actual device performance remains to be tested.
+
+1. Download the signed APK from the 0.2.0 release (once published); install with ADB using the device's authorized debugging connection:
+   `adb install -r PowerArena-v0.2.0.apk`.
+2. Launch PowerArena from PowerLauncher or the Fire TV app list. Enter the server's private IPv4 address and port, e.g. `192.168.1.10:8787`.
+3. Select **Connect / save**. The app automatically reconnects when the server becomes available; stale data is cleared when a request fails. Select opens settings; Back exits the display.
+4. Select **Demo mode** to try scenes without a server. Left/right cycles scenes; the demo also advances automatically.
+5. For lower device load, enable low-power mode (20 FPS, reduced effects). Normal mode targets up to 30 FPS.
+
+The client reads only the existing filtered display endpoint, never raw GSI. It accepts private IPv4 HTTP endpoints only; keep the service LAN-only. It neither changes lighting nor controls game inputs.
+
+### Developer release signing
+
+The public CI workflow builds a temporary debug APK for verification, **not** an official release. The release workflow requires a unique persistent key in the encrypted repository secret `POWERARENA_RELEASE_SIGNING`. Run `bash scripts/setup-signing.sh` once on a trusted machine with Java (keytool), Python 3 and authenticated GitHub CLI. The script preserves a local private backup, refuses to replace an existing GitHub secret, and never prints the secret. Then dispatch the signed release workflow:
+```sh
+gh workflow run android-release.yml --repo The-Power-0/PowerArena --ref main
+```
+Keep the private signing backup safe to enable future in-place updates. Do not install the debug APK if you intend to update it with the official signed version without uninstalling first.

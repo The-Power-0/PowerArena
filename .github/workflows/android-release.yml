@@ -1,0 +1,88 @@
+name: Publish signed PowerArena APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'The-Power-0/PowerArena' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Configure dedicated signing key
+        env:
+          ARENA_SIGNING: ${{ secrets.POWERARENA_RELEASE_SIGNING }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os
+          from pathlib import Path
+          if not os.environ.get("ARENA_SIGNING"):
+              raise SystemExit("Missing POWERARENA_RELEASE_SIGNING. Run scripts/setup-signing.sh once.")
+          cfg=json.loads(os.environ["ARENA_SIGNING"])
+          key=Path(os.environ["RUNNER_TEMP"])/"powerarena.p12"
+          key.write_bytes(base64.b64decode(cfg["keystore"],validate=True)); key.chmod(0o600)
+          password=cfg["password"]
+          if not password or "\n" in password or "\r" in password:
+              raise ValueError("Invalid signing password")
+          print("::add-mask::"+password)
+          with open(os.environ["GITHUB_ENV"],"a") as env:
+              for name,value in {"ARENA_KEYSTORE":str(key),"ARENA_STORE_PASSWORD":password,"ARENA_KEY_PASSWORD":password,"ARENA_KEY_ALIAS":"powerarena"}.items():
+                  env.write(f"{name}={value}\n")
+          PY
+      - name: Build and verify release
+        run: |
+          cd android
+          gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon
+          cd ..
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose --print-certs "$apk" | tee signer.txt
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk" | tee badging.txt
+          grep -F "package: name='com.power.powerarena'" badging.txt
+          grep -F "versionName='0.2.0'" badging.txt
+          grep -F "sdkVersion:'23'" badging.txt
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml | grep -F 'android.intent.category.LEANBACK_LAUNCHER'
+          mkdir -p dist
+          cp "$apk" dist/PowerArena-v0.2.0.apk
+          cp signer.txt dist/
+          (cd dist && sha256sum *.apk > SHA256SUMS)
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/powerarena.p12"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PowerArena-release
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PowerArena-release
+          path: dist
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          if gh release view v0.2.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release exists; refusing to overwrite"; exit 1
+          fi
+          if git ls-remote --exit-code --tags origin refs/tags/v0.2.0 >/dev/null 2>&1; then
+            echo "Tag exists; refusing to move"; exit 1
+          fi
+          gh release create v0.2.0 dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "PowerArena 0.2.0 — Native Fire TV" --notes-file RELEASE_NOTES_0.2.0.md

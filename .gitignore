@@ -5,3 +5,9 @@ config/
 .env
 *.zip
 *.png
+
+android/.gradle/
+android/**/build/
+*.jks
+*.p12
+*.keystore

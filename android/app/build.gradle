@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.power.powerarena'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.power.powerarena'
+        minSdk 23
+        targetSdk 34
+        versionCode 20
+        versionName '0.2.0'
+    }
+    signingConfigs {
+        if (System.getenv('ARENA_KEYSTORE')) {
+            release {
+                storeFile file(System.getenv('ARENA_KEYSTORE'))
+                storePassword System.getenv('ARENA_STORE_PASSWORD')
+                keyAlias System.getenv('ARENA_KEY_ALIAS')
+                keyPassword System.getenv('ARENA_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (System.getenv('ARENA_KEYSTORE')) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies { testImplementation 'junit:junit:4.13.2' }
