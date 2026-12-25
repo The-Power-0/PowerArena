@@ -20,7 +20,9 @@ public final class MainActivity extends Activity {
     private DirectConfig config;
     private SharedPreferences prefs;
     private String ip="", setupKey="";
-    private boolean demo, lowPower, showingSettings, resumed, testing;
+    private boolean demo, lowPower, showingSettings, resumed, testing, diagnostics;
+    private String fpsProfile="Auto";
+    private int intensity=1;
     private int sceneIndex=3;
     private TextView info;
     private long nextNetworkCheck;
@@ -52,6 +54,8 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs=getSharedPreferences("arena",MODE_PRIVATE);
         lowPower=prefs.getBoolean("low_power",false);
+        fpsProfile=prefs.getString("fps_profile",lowPower?"20":"Auto");
+        intensity=prefs.getInt("intensity",1);diagnostics=prefs.getBoolean("diagnostics",false);
         demo=prefs.getBoolean("demo",false);
         config=loadConfig();
         arena=new ArenaView(this);
@@ -91,7 +95,7 @@ public final class MainActivity extends Activity {
         handler.removeCallbacks(liveTick);handler.removeCallbacks(demoTick);
         if(!resumed)return;
         nextNetworkCheck=0;ensureServer();handler.post(liveTick);
-        arena.configure(lowPower,demo,testing);arena.running(!showingSettings);
+        arena.configure(fpsProfile,intensity,diagnostics,demo,testing);arena.running(!showingSettings);
         if(!showingSettings&&demo){arena.update(ArenaState.demo(sceneIndex),"DEMO");handler.postDelayed(demoTick,6500);}
     }
     private void display(){
@@ -126,7 +130,21 @@ public final class MainActivity extends Activity {
             row.addView(ids[i],new LinearLayout.LayoutParams(0,-2,2));root.addView(row);
         }
         CheckBox shared=new CheckBox(this);shared.setText("We play on the same team in the same match (enable secondary card)");shared.setChecked(config!=null&&config.shared);root.addView(shared);
-        CheckBox power=new CheckBox(this);power.setText("Low power mode (20 FPS, fewer effects)");power.setChecked(lowPower);root.addView(power);
+        root.addView(label("Rendering profile",17));
+        String[] profiles={"Auto","20","30","60"};
+        Spinner fps=new Spinner(this);fps.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,
+            new String[]{"Auto (adaptive)","20 FPS (low power)","30 FPS","60 FPS"}));
+        int selected=0;for(int i=0;i<profiles.length;i++)if(profiles[i].equals(fpsProfile))selected=i;
+        fps.setSelection(selected);root.addView(fps);
+        root.addView(label("Animation intensity",17));
+        Spinner effects=new Spinner(this);effects.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Low","Balanced","High"}));
+        effects.setSelection(Math.max(0,Math.min(2,intensity)));root.addView(effects);
+        CheckBox diag=new CheckBox(this);diag.setText("Show FPS, render target and CPU draw diagnostics");diag.setChecked(diagnostics);root.addView(diag);
+        Runnable applyVisual=()->{
+            fpsProfile=profiles[fps.getSelectedItemPosition()];intensity=effects.getSelectedItemPosition();diagnostics=diag.isChecked();
+            lowPower=fpsProfile.equals("20");prefs.edit().putString("fps_profile",fpsProfile).putInt("intensity",intensity)
+                .putBoolean("diagnostics",diagnostics).putBoolean("low_power",lowPower).apply();
+        };
         TextView error=label("",15);error.setTextColor(0xffff8999);root.addView(error);
         info=label("",17);info.setTextColor(0xff83c7ff);root.addView(info);
         LinearLayout buttons=new LinearLayout(this);buttons.setOrientation(LinearLayout.HORIZONTAL);
@@ -139,7 +157,7 @@ public final class MainActivity extends Activity {
                 String[] tokens=config==null?new String[]{DirectConfig.random(32),DirectConfig.random(32)}:config.tokens.clone();
                 config=new DirectConfig(new String[]{names[0].getText().toString().trim(),names[1].getText().toString().trim()},
                     new String[]{ids[0].getText().toString().trim(),ids[1].getText().toString().trim()},tokens,shared.isChecked());
-                lowPower=power.isChecked();demo=false;saveConfig(config);closeServer();refresh();error.setText("Saved. Download the config on each PC, then start arena.");
+                applyVisual.run();demo=false;saveConfig(config);closeServer();refresh();error.setText("Saved. Download the config on each PC, then start arena.");
             }catch(IllegalArgumentException e){error.setText(e.getMessage());}
         });
         play.setOnClickListener(v->{
@@ -149,16 +167,16 @@ public final class MainActivity extends Activity {
                !ids[0].getText().toString().trim().equals(config.ids[0])||
                !ids[1].getText().toString().trim().equals(config.ids[1])||shared.isChecked()!=config.shared){
                 error.setText("Save the changed player settings first.");return;}
-            demo=false;lowPower=power.isChecked();saveConfig(config);display();
+            demo=false;applyVisual.run();saveConfig(config);display();
         });
-        preview.setOnClickListener(v->{lowPower=power.isChecked();demo=true;sceneIndex=3;
+        preview.setOnClickListener(v->{applyVisual.run();demo=true;sceneIndex=3;
             prefs.edit().putBoolean("low_power",lowPower).putBoolean("demo",true).apply();display();});
         test.setOnClickListener(v->{
             if(config==null){error.setText("Save player settings and download a config first.");return;}
             new AlertDialog.Builder(this).setTitle("Start PC animation test?")
-                .setMessage("Real CS2 updates will be ignored until you exit test mode. Run PowerArena-Test.bat on either configured PC. Press Select to exit test mode.")
+                .setMessage("Real CS2 updates will be ignored until you exit test mode. Run PowerArena-Lab.bat or PowerArena-Test.bat on either configured PC. Press Select to exit test mode.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Start test",(d,w)->{
-                    demo=false;testing=true;lowPower=power.isChecked();closeServer();display();
+                    demo=false;testing=true;applyVisual.run();closeServer();display();
                 }).show();
         });
         reset.setOnClickListener(v->{

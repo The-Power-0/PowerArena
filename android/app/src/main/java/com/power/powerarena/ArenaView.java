@@ -22,13 +22,20 @@ final class ArenaView extends View {
     private String hypeLabel="";
     private String status="CONNECTING";
     private long changed=SystemClock.uptimeMillis(),scoreChanged=changed;
-    private boolean active,lowPower,demo,testing;
+    private boolean active,lowPower,demo,testing,diagnostics;
+    private int intensity=1,frames;
+    private long lastFrame,windowStart;
+    private float measuredFps,drawAverage;
+    private final RenderGovernor governor=new RenderGovernor();
     private int shade=0xff568de4,oldShade=shade,oldCt,oldT;
     private Shader glow=makeGlow(shade);
     ArenaView(Context c){super(c);setFocusable(true);setFocusableInTouchMode(true);
         setContentDescription("PowerArena match display. Press select for settings.");}
-    void configure(boolean lowPower,boolean demo,boolean testing){this.lowPower=lowPower;this.demo=demo;this.testing=testing;invalidate();}
-    void running(boolean active){this.active=active;invalidate();}
+    void configure(String profile,int intensity,boolean diagnostics,boolean demo,boolean testing){
+        governor.configure(profile);this.intensity=Math.max(0,Math.min(2,intensity));this.diagnostics=diagnostics;
+        this.demo=demo;this.testing=testing;lastFrame=windowStart=0;frames=0;invalidate();
+    }
+    void running(boolean active){this.active=active;lastFrame=windowStart=0;frames=0;invalidate();}
     void update(ArenaState next,String message){
         long now=SystemClock.uptimeMillis();
         if(next.ct!=state.ct||next.t!=state.t){oldCt=state.ct;oldT=state.t;scoreChanged=now;}
@@ -83,13 +90,13 @@ final class ArenaView extends View {
         // Perspective floor and slow, non-tactical arena light ribbons.
         for(int i=0;i<9;i++)line(c,0x122c516b,1,640+(i-4)*48,372,640+(i-4)*330,720);
         for(int i=0;i<5;i++){float y=400+i*i*18;line(c,0x112c516b,1,0,y,1280,y);}
-        int ribbons=lowPower?3:6;
+        int ribbons=lowPower?2:intensity==2?8:5;
         for(int j=0;j<ribbons;j++){
             path.reset();float y=150+j*79;
             path.moveTo(-140,y+85);path.cubicTo(325,y-90+(float)Math.sin(time*.32+j)*33,920,y+105,1420,y-60);
             stroke(alpha(j%2==0?accent:CT,12+j*3),2.5f+j*.3f);c.drawPath(path,p);
         }
-        int count=lowPower?12:34;
+        int count=lowPower?10:intensity==2?48:28;
         for(int j=0;j<count;j++){
             float x=(j*197.1f+time*(2+j%5)*7)%1280f,y=(j*97.3f-time*(3+j%4)*5+20000)%720f;
             solid(alpha(j%3==0?T:accent,18+j%4*12));c.drawCircle(x,y,1.2f+j%3*.55f,p);
@@ -119,7 +126,7 @@ final class ArenaView extends View {
             }
         }
         if(celebration()&&age<5f){
-            int n=lowPower?20:state.scene.equals("match_win")?100:60;
+            int n=lowPower?15:intensity==2?100:50;
             for(int i=0;i<n;i++){
                 float theta=(float)(i*2.39996),velocity=60+(i%9)*19;
                 float x=640+(float)Math.cos(theta)*velocity*age,y=380+(float)Math.sin(theta)*velocity*age+24*age*age;
@@ -189,7 +196,9 @@ final class ArenaView extends View {
         super.onDraw(c);c.drawColor(0xff060b15);
         float scale=Math.min(getWidth()/1280f,getHeight()/720f);if(scale<=0)return;
         c.save();c.translate((getWidth()-1280*scale)/2,(getHeight()-720*scale)/2);c.scale(scale,scale);
-        long now=SystemClock.uptimeMillis();float time=(now%120000L)/1000f,age=(now-changed)/1000f;
+        long drawStart=System.nanoTime();long now=SystemClock.uptimeMillis();
+        lowPower=governor.target()==20||intensity==0;
+        float time=(now%120000L)/1000f,age=(now-changed)/1000f;
         int accent=mix(oldShade,shade,ease(age/.65f));atmosphere(c,time,age,accent);
         text(c,"POWER",43,62,30,INK,true,Paint.Align.LEFT);text(c,"ARENA",139,62,30,accent,true,Paint.Align.LEFT);
         text(c,status,1234,58,18,testing?0xffffc066:status.equals("CONNECTED")?0xff77dba8:MUTED,true,Paint.Align.RIGHT);
@@ -214,9 +223,23 @@ final class ArenaView extends View {
             for(int i=0;i<state.cards.length;i++)card(c,state.cards[i],i,accent,age);
         }
         text(c,testing?"SIMULATED TEST  •  REAL GSI DISABLED":demo?"SIMULATED DEMO  •  LEFT / RIGHT: SCENE":"LOCAL  •  MATCH ATMOSPHERE",43,686,15,MUTED,true,Paint.Align.LEFT);
-        text(c,"SELECT: SETTINGS    v0.6.0",1236,686,15,MUTED,true,Paint.Align.RIGHT);
+        if(diagnostics){
+            round(c,0xe3101828,858,14,1112,41,6);
+            text(c,String.format(Locale.ROOT,"%.0f FPS / %d TARGET  %.1f ms CPU",measuredFps,governor.target(),drawAverage),
+                1099,32,13,INK,true,Paint.Align.RIGHT);
+        }
+        text(c,"SELECT: SETTINGS    v0.7.0",1236,686,15,MUTED,true,Paint.Align.RIGHT);
         c.restore();
-        if(active&&isShown())postInvalidateDelayed(lowPower?50:33);
+        float drawMs=(System.nanoTime()-drawStart)/1000000f;
+        float interval=lastFrame==0?0:now-lastFrame;lastFrame=now;
+        drawAverage=drawAverage==0?drawMs:drawAverage*.9f+drawMs*.1f;
+        if(windowStart==0)windowStart=now;frames++;
+        if(now-windowStart>=1000){measuredFps=frames*1000f/(now-windowStart);windowStart=now;frames=0;}
+        governor.sample(drawMs,interval);
+        if(active&&isShown()){
+            if(governor.target()==60)postInvalidateOnAnimation();
+            else postInvalidateDelayed(Math.max(1,Math.round(1000f/governor.target()-drawMs)));
+        }
     }
     static String headline(String s){
         switch(s){
