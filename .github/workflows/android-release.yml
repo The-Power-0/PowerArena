@@ -58,11 +58,11 @@ jobs:
           grep -Fi "Signer #1 certificate SHA-256 digest: 2a9d837436638bbf5ee4f90894dfa06edf3fc10436214de64b2d7444c33a5c52" signer.txt
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk" | tee badging.txt
           grep -F "package: name='com.power.powerarena'" badging.txt
-          grep -F "versionName='0.5.0'" badging.txt
+          grep -F "versionName='0.6.0'" badging.txt
           grep -F "sdkVersion:'23'" badging.txt
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml | grep -F 'android.intent.category.LEANBACK_LAUNCHER'
           mkdir -p dist
-          cp "$apk" dist/PowerArena-v0.5.0.apk
+          cp "$apk" dist/PowerArena-v0.6.0.apk
           cp signer.txt dist/
           cp tools/PowerArena-Test.bat dist/
           (cd dist && sha256sum *.apk *.bat > SHA256SUMS)
@@ -90,10 +90,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum -c SHA256SUMS)
-          if gh release view v0.5.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view v0.6.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release exists; refusing to overwrite"; exit 1
           fi
-          if git ls-remote --exit-code --tags origin refs/tags/v0.5.0 >/dev/null 2>&1; then
+          if git ls-remote --exit-code --tags origin refs/tags/v0.6.0 >/dev/null 2>&1; then
             echo "Tag exists; refusing to move"; exit 1
           fi
-          gh release create v0.5.0 dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "PowerArena 0.5.0 — Hype Engine" --notes-file RELEASE_NOTES_0.5.0.md
+          gh release create v0.6.0 dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "PowerArena 0.6.0 — Map Atmospheres" --notes-file RELEASE_NOTES_0.6.0.md

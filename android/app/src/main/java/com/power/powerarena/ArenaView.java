@@ -18,6 +18,7 @@ final class ArenaView extends View {
     private final Shader orange=new RadialGradient(1120,260,650,new int[]{0x40b34c13,0x00061018},null,Shader.TileMode.CLAMP);
     private ArenaState state=ArenaState.idle();
     private final HypeTracker hype=new HypeTracker();
+    private final MapAtmosphere mapAtmosphere=new MapAtmosphere();
     private String hypeLabel="";
     private String status="CONNECTING";
     private long changed=SystemClock.uptimeMillis(),scoreChanged=changed;
@@ -34,6 +35,7 @@ final class ArenaView extends View {
         if(next.id!=state.id||!next.scene.equals(state.scene)||!next.team.equals(state.team)||!message.equals(status)){
             changed=now;oldShade=shade;shade=color(next);glow=makeGlow(shade);
         }
+        if(!next.map.equals(state.map))mapAtmosphere.select(next.map);
         hypeLabel=hype.update(next,message);state=next;status=message;invalidate();
     }
     private static int color(ArenaState s){
@@ -77,7 +79,7 @@ final class ArenaView extends View {
     private boolean celebration(){return state.scene.equals("round_win")||state.scene.equals("match_win")||!state.mvp.isEmpty();}
     private void shader(Canvas c,Shader shader){solid(Color.WHITE);p.setShader(shader);c.drawRect(0,0,1280,720,p);p.setShader(null);}
     private void atmosphere(Canvas c,float time,float age,int accent){
-        shader(c,blue);shader(c,orange);shader(c,glow);
+        mapAtmosphere.draw(c,time,lowPower);shader(c,blue);shader(c,orange);shader(c,glow);
         // Perspective floor and slow, non-tactical arena light ribbons.
         for(int i=0;i<9;i++)line(c,0x122c516b,1,640+(i-4)*48,372,640+(i-4)*330,720);
         for(int i=0;i<5;i++){float y=400+i*i*18;line(c,0x112c516b,1,0,y,1280,y);}
@@ -212,7 +214,7 @@ final class ArenaView extends View {
             for(int i=0;i<state.cards.length;i++)card(c,state.cards[i],i,accent,age);
         }
         text(c,testing?"SIMULATED TEST  •  REAL GSI DISABLED":demo?"SIMULATED DEMO  •  LEFT / RIGHT: SCENE":"LOCAL  •  MATCH ATMOSPHERE",43,686,15,MUTED,true,Paint.Align.LEFT);
-        text(c,"SELECT: SETTINGS    v0.5.0",1236,686,15,MUTED,true,Paint.Align.RIGHT);
+        text(c,"SELECT: SETTINGS    v0.6.0",1236,686,15,MUTED,true,Paint.Align.RIGHT);
         c.restore();
         if(active&&isShown())postInvalidateDelayed(lowPower?50:33);
     }
