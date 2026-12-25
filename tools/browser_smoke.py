@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 from powerarena.engine import Arena
 from powerarena.server import Server, handler_for
 from test_powerarena import CONFIG, packet
@@ -55,7 +55,7 @@ def main():
                     if scene == "idle":
                         assert not page.locator("#scoreboard").is_visible()
                 page.locator('[data-demo="live"]').click()
-                page.wait_for_function('document.querySelector("#headline").textContent==="IN THE ARENA"')
+                expect(page.locator("#headline")).to_have_text("IN THE ARENA", timeout=5000)
                 for selector in ["header",".center",".scoreboard",".player-row","footer"]:
                     box=page.locator(selector).bounding_box()
                     assert box and box["x"]>=-1 and box["y"]>=-1 and box["x"]+box["width"]<=w+1 and box["y"]+box["height"]<=h+1,(w,h,selector,box)
@@ -64,16 +64,16 @@ def main():
                 page.close()
             page=browser.new_page(viewport={"width":1280,"height":720})
             page.goto(origin)
-            page.wait_for_function('document.querySelector("#connection-text").textContent==="CONNECTED"')
+            expect(page.locator("#connection-text")).to_have_text("CONNECTED", timeout=5000)
             send(0, phase="live", stamp=100)
-            page.wait_for_function('document.querySelector("#headline").textContent==="IN THE ARENA"')
+            expect(page.locator("#headline")).to_have_text("IN THE ARENA", timeout=5000)
             assert not page.locator("#player-row").is_visible()
             send(0, phase="over", ct=5, winner="CT", stamp=101)
-            page.wait_for_function('document.querySelector("#headline").textContent==="ROUND WON"')
+            expect(page.locator("#headline")).to_have_text("ROUND WON", timeout=5000)
             send(1, phase="over", ct=5, winner="CT", kills=15, stamp=101)
-            page.wait_for_function('document.querySelector("#player-1 [data-stat=kills]").textContent==="15"')
+            expect(page.locator("#player-1 [data-stat=kills]")).to_have_text("15", timeout=5000)
             send(0, phase="live", ct=5, number=8, stamp=102, kills=20)
-            page.wait_for_function('document.querySelector("#headline").textContent==="IN THE ARENA"')
+            expect(page.locator("#headline")).to_have_text("IN THE ARENA", timeout=5000)
             assert page.locator("#player-0 [data-stat=kills]").text_content() == "10"
             print("Live GSI-to-display transitions and frozen live-round stats PASS")
             browser.close()
