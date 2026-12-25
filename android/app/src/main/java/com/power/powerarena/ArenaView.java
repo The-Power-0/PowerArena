@@ -11,6 +11,7 @@ final class ArenaView extends View {
     private static final int CT=0xff66b9ff,T=0xffffae55,INK=0xffeff5fc,MUTED=0xff97a9bc;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path=new Path();
+    private static final String[] STAT_LABELS={"KILLS","DEATHS","ASSISTS","MVP"};
     private final RectF rect=new RectF();
     private final Typeface bold=Typeface.create("sans-serif-condensed",Typeface.BOLD);
     private final Typeface normal=Typeface.create("sans-serif",Typeface.NORMAL);
@@ -19,6 +20,11 @@ final class ArenaView extends View {
     private ArenaState state=ArenaState.idle();
     private final HypeTracker hype=new HypeTracker();
     private final MapAtmosphere mapAtmosphere=new MapAtmosphere();
+    private final CinematicLighting lighting=new CinematicLighting();
+    private final long motionStart=SystemClock.uptimeMillis();
+    private float eventEnergy=.12f;
+    private final Shader ctGlass=new LinearGradient(42,138,542,358,new int[]{0xe01b4168,0xf2091728},null,Shader.TileMode.CLAMP);
+    private final Shader tGlass=new LinearGradient(1238,138,738,358,new int[]{0xe060361e,0xf21d1620},null,Shader.TileMode.CLAMP);
     private String hypeLabel="";
     private String status="CONNECTING";
     private long changed=SystemClock.uptimeMillis(),scoreChanged=changed;
@@ -38,12 +44,21 @@ final class ArenaView extends View {
     void running(boolean active){this.active=active;lastFrame=windowStart=0;frames=0;invalidate();}
     void update(ArenaState next,String message){
         long now=SystemClock.uptimeMillis();
-        if(next.ct!=state.ct||next.t!=state.t){oldCt=state.ct;oldT=state.t;scoreChanged=now;}
-        if(next.id!=state.id||!next.scene.equals(state.scene)||!next.team.equals(state.team)||!message.equals(status)){
-            changed=now;oldShade=shade;shade=color(next);glow=makeGlow(shade);
+        boolean sourceChanged=!message.equals(status)||!next.map.equals(state.map)||(next.scene.equals("idle")!=state.scene.equals("idle"));
+        boolean sceneChanged=next.id!=state.id||!next.scene.equals(state.scene)||!next.team.equals(state.team)||sourceChanged;
+        if(sourceChanged){oldCt=next.ct;oldT=next.t;scoreChanged=now;}
+        else if(next.ct!=state.ct||next.t!=state.t){oldCt=state.ct;oldT=state.t;scoreChanged=now;}
+        String nextHype=hype.update(next,message);
+        boolean spotlight=!next.mvp.isEmpty()&&!next.mvp.equals(state.mvp);
+        if(sceneChanged||spotlight){
+            oldShade=mix(oldShade,shade,ease((now-changed)/650f));shade=color(next);changed=now;glow=makeGlow(shade);
+            eventEnergy=CinematicMotion.energy(next.scene,nextHype,!next.mvp.isEmpty());
+        }else if(!nextHype.equals(hypeLabel)){
+            // Late completed-round milestones enrich the current scene without replaying it.
+            eventEnergy=Math.max(eventEnergy,CinematicMotion.energy(next.scene,nextHype,!next.mvp.isEmpty()));
         }
         if(!next.map.equals(state.map))mapAtmosphere.select(next.map);
-        hypeLabel=hype.update(next,message);state=next;status=message;invalidate();
+        hypeLabel=nextHype;state=next;status=message;invalidate();
     }
     private static int color(ArenaState s){
         if(!s.mvp.isEmpty())return 0xffffcc72;
@@ -87,24 +102,20 @@ final class ArenaView extends View {
     private void shader(Canvas c,Shader shader){solid(Color.WHITE);p.setShader(shader);c.drawRect(0,0,1280,720,p);p.setShader(null);}
     private void atmosphere(Canvas c,float time,float age,int accent){
         mapAtmosphere.draw(c,time,lowPower);shader(c,blue);shader(c,orange);shader(c,glow);
-        // Perspective floor and slow, non-tactical arena light ribbons.
-        for(int i=0;i<9;i++)line(c,0x122c516b,1,640+(i-4)*48,372,640+(i-4)*330,720);
-        for(int i=0;i<5;i++){float y=400+i*i*18;line(c,0x112c516b,1,0,y,1280,y);}
-        int ribbons=lowPower?2:intensity==2?8:5;
-        for(int j=0;j<ribbons;j++){
-            path.reset();float y=150+j*79;
-            path.moveTo(-140,y+85);path.cubicTo(325,y-90+(float)Math.sin(time*.32+j)*33,920,y+105,1420,y-60);
-            stroke(alpha(j%2==0?accent:CT,12+j*3),2.5f+j*.3f);c.drawPath(path,p);
-        }
-        int count=lowPower?10:intensity==2?48:28;
+        lighting.draw(c,time,accent,lowPower,intensity,eventEnergy,age);
+        // Two depth planes, continuous sinusoidal movement (no periodic clock reset).
+        int count=lowPower?8:intensity==2?36:20;
         for(int j=0;j<count;j++){
-            float x=(j*197.1f+time*(2+j%5)*7)%1280f,y=(j*97.3f-time*(3+j%4)*5+20000)%720f;
-            solid(alpha(j%3==0?T:accent,18+j%4*12));c.drawCircle(x,y,1.2f+j%3*.55f,p);
+            float x=640+CinematicMotion.wave(time,35+j%7*4,j*.137f)*660;
+            float y=360+CinematicMotion.wave(time,27+j%5*8,j*.193f)*365;
+            float twinkle=.65f+.35f*CinematicMotion.wave(time,9+j%4,j*.17f);
+            solid(alpha(j%3==0?T:accent,(int)((24+j%4*13)*twinkle)));
+            c.drawCircle(x,y,1.1f+j%3*.7f,p);
         }
         // Distinct event choreography, bounded and time-based; no strobe or hidden timer.
         float progress=ease(age/2.4f);
         if(age<2.4f){
-            int fade=(int)(105*(1-progress));
+            int fade=(int)((35+95*eventEnergy)*CinematicMotion.pulse(age,2.4f));
             switch(state.scene){
                 case "warmup":case "freeze":case "live":
                     for(int i=0;i<4;i++){float reach=640*progress+i*18;line(c,alpha(accent,fade),3,640-reach,95+i*14,640+reach,95+i*14);}
@@ -126,49 +137,50 @@ final class ArenaView extends View {
             }
         }
         if(celebration()&&age<5f){
-            int n=lowPower?15:intensity==2?100:50;
+            int n=CinematicMotion.particles(intensity,lowPower,eventEnergy);
             for(int i=0;i<n;i++){
-                float theta=(float)(i*2.39996),velocity=60+(i%9)*19;
+                float theta=(float)(i*2.39996),velocity=(55+(i%9)*17)*(.6f+eventEnergy*.5f);
                 float x=640+(float)Math.cos(theta)*velocity*age,y=380+(float)Math.sin(theta)*velocity*age+24*age*age;
                 int color=i%3==0?0xffffcf74:i%3==1?accent:0xffeef7ff;
-                c.save();c.translate(x,y);c.rotate(i*37+age*60);fill(c,alpha(color,(int)(160*(1-age/5))),-3,-7,3,7);c.restore();
+                c.save();c.translate(x,y);c.rotate(i*37+age*60);fill(c,alpha(color,(int)(145*CinematicMotion.pulse(age,5f))),-3,-7,3,7);c.restore();
             }
         }
-        // Slowly pulsing border (not a countdown or a signal tied to hidden timing).
-        int border=state.scene.equals("bomb_planted")?(int)(100+40*Math.sin(time*1.7)):100;
-        stroke(alpha(accent,border),3);rect.set(18,18,1262,702);c.drawRoundRect(rect,22,22,p);
     }
-    private void scorePanel(Canvas c,float x,int value,int old,int color,String name,boolean own,float scoreAge,float sceneAge){
+    private void scorePanel(Canvas c,float x,int value,int old,int color,String name,boolean own,float scoreAge){
         float w=500,y=138,h=220;
-        float reveal=ease(sceneAge/.65f);c.save();c.translate((x<640?-1:1)*(1-reveal)*24,0);
-        round(c,0xe00a1523,x,y,x+w,y+h,16);
-        round(c,alpha(color,own?35:15),x+2,y+2,x+w-2,y+h-2,15);
-        stroke(alpha(color,own?160:65),own?2.5f:1.2f);rect.set(x,y,x+w,y+h);c.drawRoundRect(rect,16,16,p);
-        fill(c,color,x+16,y+18,x+22,y+h-18);
-        text(c,name,x+34,y+43,24,color,true,Paint.Align.LEFT);
-        if(own)text(c,"YOUR SIDE",x+w-26,y+43,16,color,true,Paint.Align.RIGHT);
-        float f=ease(scoreAge/.50f);
-        // Adjacent score transition uses positional motion, never synthetic intermediate scores.
-        c.save();c.clipRect(x+28,y+53,x+w-28,y+h-35);
-        if(old!=value&&f<1){text(c,Integer.toString(old),x+w/2,y+171-42*f,120,alpha(INK,(int)(255*(1-f))),true,Paint.Align.CENTER);}
-        text(c,Integer.toString(value),x+w/2,y+171+42*(1-f),120,alpha(INK,old==value?255:(int)(255*f)),true,Paint.Align.CENTER);c.restore();
-        int limit=Math.max(13,Math.min(25,value+1));
-        float bw=(w-56f)/limit;
-        for(int i=0;i<limit;i++)round(c,alpha(color,i<value?215:35),x+28+i*bw,y+h-27,x+28+(i+1)*bw-3,y+h-18,3);
+        // Keep score geometry anchored; only actual score changes animate the digits.
+        path.reset();path.moveTo(x+20,y);path.lineTo(x+w-18,y);path.lineTo(x+w,y+18);
+        path.lineTo(x+w,y+h-18);path.lineTo(x+w-18,y+h);path.lineTo(x,y+h);
+        path.lineTo(x,y+20);path.close();
+        solid(Color.WHITE);p.setShader(x<640?ctGlass:tGlass);c.drawPath(path,p);p.setShader(null);
+        stroke(alpha(color,own?155:75),1.7f);c.drawPath(path,p);
+        float pulse=CinematicMotion.pulse(scoreAge,1.5f);
+        fill(c,alpha(color,own?225:95),x+28,y+1,x+w-28,y+4);
+        if(own)fill(c,alpha(color,50+(int)(pulse*105)),x+28,y+h-4,x+w-28,y+h-1);
+        text(c,name,x+30,y+43,23,color,true,Paint.Align.LEFT);
+        if(own)text(c,"YOUR SIDE",x+w-28,y+43,15,color,true,Paint.Align.RIGHT);
+        float f=CinematicMotion.enter(scoreAge,.58f);
+        c.save();c.clipRect(x+22,y+54,x+w-22,y+h-10);
+        if(old!=value&&f<1)text(c,Integer.toString(old),x+w/2,y+177-46*f,134,alpha(INK,(int)(255*(1-f))),true,Paint.Align.CENTER);
+        text(c,Integer.toString(value),x+w/2,y+177+(old==value?0:46*(1-f)),134,alpha(INK,old==value?255:(int)(255*f)),true,Paint.Align.CENTER);
         c.restore();
+        // Accent corners rather than a regulation-only progress meter.
+        line(c,alpha(color,145),2,x+19,y+h-16,x+55,y+h-16);
+        line(c,alpha(color,145),2,x+w-55,y+h-16,x+w-19,y+h-16);
     }
     private void event(Canvas c,float age,int accent){
-        float f=ease(age/.55f);float y=397+22*(1-f);
+        float f=CinematicMotion.enter(age,.72f);float y=397+10*(1-f);
         // Central event lockup with distinct glyphs, unobstructed score.
-        round(c,0xdd0b1422,291,y,989,y+105,15);
+        round(c,0xf00b1422,291,y,989,y+105,11);
         line(c,alpha(accent,140),2,309,y+4,971,y+4);
         String title=headline(state.scene),sub=subtitle(state.scene);
         if(!state.mvp.isEmpty()){sub=title+"  •  ROUND MVP";title=state.mvp.toUpperCase(Locale.ROOT);}
-        text(c,fit(title,49,648),640,y+59,49,accent,true,Paint.Align.CENTER);
+        float titleSize=48+4*f;
+        text(c,fit(title,titleSize,648),640,y+59,titleSize,accent,true,Paint.Align.CENTER);
         text(c,sub,640,y+87,16,MUTED,true,Paint.Align.CENTER);
         if(!hypeLabel.isEmpty()){round(c,0xea182233,437,365,843,390,8);text(c,fit(hypeLabel.toUpperCase(Locale.ROOT),16,380),640,383,16,0xffffcc72,true,Paint.Align.CENTER);}
         // Geometric wings animate outwards behind the lockup.
-        float wing=245*ease(age/.7f);
+        float wing=245*CinematicMotion.enter(age,.95f);
         line(c,alpha(accent,130),3,275,y+52,275-wing,y+52);
         line(c,alpha(accent,130),3,1005,y+52,1005+wing,y+52);
         for(int i=0;i<4;i++){
@@ -184,10 +196,9 @@ final class ArenaView extends View {
         line(c,alpha(accent,150),2,x+14,y+2,x+580,y+2);
         text(c,fit(card.name.toUpperCase(Locale.ROOT),24,340),x+20,y+30,24,INK,true,Paint.Align.LEFT);
         text(c,"LAST COMPLETED ROUND",x+574,y+28,12,MUTED,true,Paint.Align.RIGHT);
-        String[] names={"KILLS","DEATHS","ASSISTS","MVP"};
         for(int j=0;j<4;j++){
             float px=x+75+j*148;
-            text(c,names[j],px,y+56,12,MUTED,true,Paint.Align.CENTER);
+            text(c,STAT_LABELS[j],px,y+56,12,MUTED,true,Paint.Align.CENTER);
             text(c,Integer.toString(card.stats[j]),px,y+98,34,INK,true,Paint.Align.CENTER);
             if(j<3)line(c,0x225b7490,1,x+148*(j+1),y+48,x+148*(j+1),y+108);
         }
@@ -198,7 +209,7 @@ final class ArenaView extends View {
         c.save();c.translate((getWidth()-1280*scale)/2,(getHeight()-720*scale)/2);c.scale(scale,scale);
         long drawStart=System.nanoTime();long now=SystemClock.uptimeMillis();
         lowPower=governor.target()==20||intensity==0;
-        float time=(now%120000L)/1000f,age=(now-changed)/1000f;
+        float time=(now-motionStart)/1000f,age=(now-changed)/1000f;
         int accent=mix(oldShade,shade,ease(age/.65f));atmosphere(c,time,age,accent);
         text(c,"POWER",43,62,30,INK,true,Paint.Align.LEFT);text(c,"ARENA",139,62,30,accent,true,Paint.Align.LEFT);
         text(c,status,1234,58,18,testing?0xffffc066:status.equals("CONNECTED")?0xff77dba8:MUTED,true,Paint.Align.RIGHT);
@@ -208,13 +219,13 @@ final class ArenaView extends View {
             stroke(alpha(accent,43),2);c.drawCircle(640,347,164+breath*6,p);c.drawCircle(640,347,204+breath*6,p);
             text(c,"POWERARENA",640,346,104,INK,true,Paint.Align.CENTER);
             text(c,testing?"AWAITING PC TEST COMMAND":demo?"DEMO MODE":"AWAITING MATCH",640,400,28,accent,true,Paint.Align.CENTER);
-            text(c,testing?"Run PowerArena-Test.bat on a configured PC":"Select to open settings",640,447,20,MUTED,false,Paint.Align.CENTER);
+            text(c,testing?"Run PowerArena-Lab.bat on a configured PC":"Select to open settings",640,447,20,MUTED,false,Paint.Align.CENTER);
         }else{
             String map=state.map.replace("de_","").replace('_',' ').toUpperCase(Locale.ROOT);
             text(c,fit(map+"  /  "+state.game.toUpperCase(Locale.ROOT),20,700),640,111,20,MUTED,true,Paint.Align.CENTER);
             float scoreAge=(now-scoreChanged)/1000f;
-            scorePanel(c,42,state.ct,oldCt,CT,"COUNTER-TERRORISTS",state.team.equals("CT"),scoreAge,age);
-            scorePanel(c,738,state.t,oldT,T,"TERRORISTS",state.team.equals("T"),scoreAge,age);
+            scorePanel(c,42,state.ct,oldCt,CT,"COUNTER-TERRORISTS",state.team.equals("CT"),scoreAge);
+            scorePanel(c,738,state.t,oldT,T,"TERRORISTS",state.team.equals("T"),scoreAge);
             round(c,0xdd101b2a,560,185,720,310,16);stroke(alpha(accent,112),2);rect.set(560,185,720,310);c.drawRoundRect(rect,16,16,p);
             text(c,state.scene.startsWith("match_")?"FINAL":"ROUND",640,217,17,MUTED,true,Paint.Align.CENTER);
             int round=testing?Math.max(1,state.round):Math.max(1,state.ct+state.t+(finished()?0:1));
@@ -228,7 +239,7 @@ final class ArenaView extends View {
             text(c,String.format(Locale.ROOT,"%.0f FPS / %d TARGET  %.1f ms CPU",measuredFps,governor.target(),drawAverage),
                 1099,32,13,INK,true,Paint.Align.RIGHT);
         }
-        text(c,"SELECT: SETTINGS    v0.7.0",1236,686,15,MUTED,true,Paint.Align.RIGHT);
+        text(c,"SELECT: SETTINGS    v0.8.0",1236,686,15,MUTED,true,Paint.Align.RIGHT);
         c.restore();
         float drawMs=(System.nanoTime()-drawStart)/1000000f;
         float interval=lastFrame==0?0:now-lastFrame;lastFrame=now;

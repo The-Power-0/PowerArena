@@ -1,21 +1,23 @@
 package com.power.powerarena;
 import android.graphics.*;
 import java.util.Random;
+import android.os.SystemClock;
 
 /** Cached, original abstract landscape illustration. One small bitmap per active theme.
  * No map layouts, screenshots, game assets, positions or third-party downloads. */
 final class MapAtmosphere {
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Path path=new Path();
-    private final RectF bounds=new RectF(0,0,1280,720);
+    
     private final RectF tmp=new RectF();
     private MapTheme theme=MapTheme.ARENA;
-    private Bitmap backdrop;
+    private Bitmap backdrop,previous;
+    private long selectedAt;
     private Shader haze;
     void select(String map){
         MapTheme next=MapTheme.from(map);
         if(backdrop!=null&&next==theme)return;
-        theme=next;
+        theme=next;previous=backdrop;selectedAt=SystemClock.uptimeMillis();
         // Do not recycle the prior bitmap while hardware display lists may still refer to it.
         backdrop=Bitmap.createBitmap(640,360,Bitmap.Config.ARGB_8888);
         Canvas c=new Canvas(backdrop);
@@ -86,7 +88,15 @@ final class MapAtmosphere {
     }
     void draw(Canvas c,float time,boolean lowPower){
         if(backdrop==null)select("");
-        paint.setShader(null);paint.setColor(Color.WHITE);paint.setAlpha(210);c.drawBitmap(backdrop,null,bounds,paint);paint.setAlpha(255);
+        paint.setShader(null);paint.setColor(Color.WHITE);
+        float f=CinematicMotion.enter((SystemClock.uptimeMillis()-selectedAt)/1000f,1.2f);
+        float dx=lowPower?0:CinematicMotion.wave(time,37,0)*12,dy=lowPower?0:CinematicMotion.wave(time,51,.25f)*7;
+        tmp.set(-24+dx,-16+dy,1304+dx,736+dy);
+        if(previous!=null&&f<1&&!lowPower){
+            paint.setAlpha(255);c.drawBitmap(previous,null,tmp,paint);
+            paint.setAlpha((int)(255*f));
+        }else {previous=null;paint.setAlpha(255);}
+        c.drawBitmap(backdrop,null,tmp,paint);paint.setAlpha(255);
         if(!lowPower){
             // Very slow drifting light, independent of game clocks.
             c.save();c.translate(640+(float)Math.sin(time*.13)*420,230+(float)Math.cos(time*.09)*90);
