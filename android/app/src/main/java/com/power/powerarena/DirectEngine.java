@@ -10,6 +10,9 @@ final class DirectEngine {
     interface Clock { long now(); }
     private final Clock clock;
     private final Frame[] frames=new Frame[2], completed=new Frame[2];
+    private final Frame[] ownAnchor=new Frame[2], pairedMvp=new Frame[2];
+    private final long[] ownAt={-1,-1}, pairedAt={-1,-1};
+    private final long[] pairedSamples={0,0};
     private final boolean[] earned=new boolean[2];
     private final long[] received={-1,-1}, stamps={-1,-1};
     private Frame lastPublic;
@@ -53,7 +56,8 @@ final class DirectEngine {
         boolean scoreOnly(){return team.isEmpty();}
         boolean done(){return !scoreOnly()&&(phase.equals("gameover")||one(phase,"live","intermission")&&roundPhase.equals("over"));}
         boolean sameMatch(Frame b){return b!=null&&map.equals(b.map)&&mode.equals(b.mode);}
-        boolean sameScore(Frame b){return sameMatch(b)&&ct==b.ct&&t==b.t&&team.equals(b.team);}
+        boolean samePublicScore(Frame b){return sameMatch(b)&&ct==b.ct&&t==b.t;}
+        boolean sameScore(Frame b){return samePublicScore(b)&&team.equals(b.team);}
         boolean statsBoundary(){return !scoreOnly()&&(done()||phase.equals("live")&&roundPhase.equals("freezetime"));}
     }
     private static boolean mapName(String map){return map.matches("[a-zA-Z0-9_]{1,48}");}
@@ -65,7 +69,8 @@ final class DirectEngine {
         JSONObject p=obj(raw,"player"),m=obj(raw,"map"),r=obj(raw,"round");
         String team=str(p,"team"), map=str(m,"name"),mode=str(m,"mode"),phase=str(m,"phase"),rp=str(r,"phase");
         String activity=str(p,"activity");
-        boolean own=id.equals(str(p,"steamid"))&&one(team,"CT","T")&&one(activity,"playing","textinput","");
+        boolean own=id.equals(str(p,"steamid"))&&one(team,"CT","T")&&(one(activity,"playing","textinput","")||
+            activity.equals("spectating")&&(phase.equals("gameover")||one(phase,"live","intermission","halftime")&&one(rp,"over","freezetime")));
         int rn=(int)number(m,"round",0,250),ct=(int)number(obj(m,"team_ct"),"score",0,250),t=(int)number(obj(m,"team_t"),"score",0,250);
         if(explicitMenu(raw)||!mapName(map)||ct<0||t<0)return null;
         // Some spectator snapshots omit mode/phase. Only reuse metadata for the same
@@ -103,7 +108,7 @@ final class DirectEngine {
         return any?v:null;
     }
     private boolean fresh(int i,long now){return frames[i]!=null&&received[i]>=0&&now-received[i]<=15000;}
-    private void clearSample(int i){completed[i]=null;earned[i]=false;loadoutKey[i]=null;loadouts[i]=null;}
+    private void clearSample(int i){completed[i]=null;earned[i]=false;loadoutKey[i]=null;loadouts[i]=null;ownAnchor[i]=null;ownAt[i]=-1;pairedMvp[i]=pairedMvp[1-i]=null;pairedAt[i]=pairedAt[1-i]=-1;}
     private void clearSamples(){clearSample(0);clearSample(1);}
     private void clearPublic(){lastPublic=null;lastPublicAt=-1;timeline.clear();}
     private boolean canHold(JSONObject raw){
@@ -147,7 +152,7 @@ final class DirectEngine {
         lastDiagnostic[slot]=entry;repeated[slot]=1;lastDiagnosticAt[slot]=clock.now();
     }
     synchronized String diagnosticReport(){
-        long now=clock.now();StringBuilder b=new StringBuilder("PowerArena 0.13.0 — receiver diagnostics\nNo raw payloads or credentials.\n");
+        long now=clock.now();StringBuilder b=new StringBuilder("PowerArena 0.14.1 — receiver diagnostics\nNo raw payloads or credentials.\n");
         for(int i=0;i<2;i++)b.append(i==0?"Primary":"Secondary").append(": ").append(lastReason[i])
             .append(" | last accepted packet ").append(received[i]<0?"none":Math.max(0,now-received[i])+" ms ago").append("\n").append(lastShape[i]).append("\n");
         b.append("Verified boundary samples: primary=").append(completed[0]!=null?"available":"waiting").append(", secondary=").append(completed[1]!=null?"available":"waiting").append("\n");
@@ -157,7 +162,7 @@ final class DirectEngine {
         b.append("\nEvent Laboratory (counts only):\n");
         for(int i=0;i<2;i++)b.append(i==0?"Primary":"Secondary").append(" accepted=").append(acceptedPackets[i])
             .append(" own=").append(ownPackets[i]).append(" score-only=").append(scoreOnlyPackets[i])
-            .append(" boundary samples=").append(boundaryPackets[i])
+            .append(" boundary samples=").append(boundaryPackets[i]).append(" paired MVP observations=").append(pairedSamples[i])
             .append(" avg gap ms=").append(intervalCount[i]==0?0:intervalSum[i]/intervalCount[i])
             .append(" max gap ms=").append(maxInterval[i]).append("\n");
         b.append("Ignored score regressions: ").append(regressedPackets).append("\n").append(director.report());
@@ -219,7 +224,9 @@ final class DirectEngine {
             if(slot==0&&frames[0]!=null)clearSample(1);
         }
         frames[slot]=f;
-        if(f!=null&&!f.scoreOnly()&&f.phase.equals("live")&&f.roundPhase.equals("freezetime")){
+        if(f!=null&&!f.scoreOnly()){ownAnchor[slot]=f;ownAt[slot]=now;}
+        if(str(obj(raw,"player"),"activity").equals("spectating")){loadoutKey[slot]=null;loadouts[slot]=null;}
+        if(f!=null&&!f.scoreOnly()&&f.phase.equals("live")&&f.roundPhase.equals("freezetime")&&!str(obj(raw,"player"),"activity").equals("spectating")){
             Loadout value=Loadout.read(obj(raw,"player").optJSONObject("weapons"));
             if(value!=null){loadoutKey[slot]=f;loadouts[slot]=value;}
         }
@@ -230,17 +237,58 @@ final class DirectEngine {
             if(prev!=null&&prev.sameScore(f))gain=earned[slot]&&prev.stats[3]>=0&&prev.stats[3]==f.stats[3];
             completed[slot]=f;earned[slot]=gain;
         }
-        // Produce the event model at ingress, not on renderer polling. Only the
-        // authenticated primary supplies public match state; the paired secondary
-        // contributes own completed counters after matching score and side.
+        // Only completed counters for the two configured accounts may cross the
+        // spectator display boundary. No watched-player loadout or combat state.
+        rememberPairedMvp(slot,raw,f,now);
         ArenaState projected=baseSnapshot();
         Frame main=fresh(0,now)?frames[0]:lastPublic;
-        int[][] samples=new int[2][];
-        if(main!=null&&!main.scoreOnly()&&!projected.scene.equals("stale_score")){
-            for(int i=0;i<2;i++){Frame sample=matchingSample(i,main,now);if(sample!=null)samples[i]=sample.stats;}
+        int[][] samples=new int[2][];int[] observed={-1,-1};
+        if(main!=null&&!projected.scene.equals("stale_score")){
+            for(int i=0;i<2;i++){
+                Frame sample=productionSample(i,main,now);if(sample!=null)samples[i]=sample.stats;
+                Frame cross=pairedMvp[i];
+                if(config.shared&&cross!=null&&now-pairedAt[i]<=15000&&fresh(1-i,now)&&
+                    main.samePublicScore(cross)&&main.samePublicScore(frames[1-i])&&
+                    Math.abs(main.round-cross.round)<=1&&trustedPair(cross,now))observed[i]=cross.stats[3];
+            }
         }
-        director.accept(projected,main==null?"":main.phase,timeline.reason(projected.ct+projected.t),samples,now,slot==0);
+        director.accept(projected,main==null?"":main.phase,timeline.reason(projected.ct+projected.t),samples,observed,now,slot==0);
         return true;
+    }
+    // A previous own identity is usable only within the same or immediately following
+    // completed score, on the same map and within a bounded round-length window.
+    private boolean anchored(int slot,Frame f,long now){
+        Frame a=ownAnchor[slot];
+        return a!=null&&ownAt[slot]>=0&&now-ownAt[slot]<=180000&&a.sameMatch(f)&&
+            f.ct>=a.ct&&f.t>=a.t&&f.total()-a.total()<=1;
+    }
+    private boolean trustedPair(Frame f,long now){
+        return config.shared&&anchored(0,f,now)&&anchored(1,f,now)&&
+            f.team.equals(ownAnchor[0].team)&&f.team.equals(ownAnchor[1].team);
+    }
+    private Frame productionSample(int slot,Frame main,long now){
+        if(!main.scoreOnly())return matchingSample(slot,main,now);
+        if(slot==1&&!config.shared||!fresh(slot,now)||main.phase.equals("warmup"))return null;
+        Frame current=frames[slot],sample=completed[slot];
+        if(sample==null||!main.samePublicScore(sample)||!main.samePublicScore(current)||
+            Math.abs(main.round-sample.round)>1||!anchored(slot,sample,now))return null;
+        if(slot==1&&!trustedPair(sample,now))return null;
+        if(!current.scoreOnly()&&!sample.team.equals(current.team))return null;
+        return sample;
+    }
+    private void rememberPairedMvp(int source,JSONObject raw,Frame f,long now){
+        if(!config.shared||f==null||!f.scoreOnly())return;
+        JSONObject p=obj(raw,"player"),m=obj(raw,"map"),r=obj(raw,"round");
+        int target=1-source;String activity=str(p,"activity"),team=str(p,"team"),rp=str(r,"phase");
+        if(!config.ids[target].equals(str(p,"steamid"))||!one(team,"CT","T")||
+            !one(activity,"playing","spectating","textinput","")||!mapMode(str(m,"mode"))||!publicPhase(str(m,"phase"))||
+            !(f.phase.equals("gameover")||one(f.phase,"live","intermission")&&one(rp,"over","freezetime")))return;
+        int value=(int)number(obj(p,"match_stats"),"mvps",0,9999);if(value<0)return;
+        Frame observation=new Frame(f.map,f.mode,f.phase,rp,team,"","",f.round,f.ct,f.t,new int[]{-1,-1,-1,value});
+        if(!trustedPair(observation,now))return;
+        Frame old=pairedMvp[target];
+        if(old!=null&&old.samePublicScore(observation)&&value<old.stats[3])return;
+        pairedMvp[target]=observation;pairedAt[target]=now;pairedSamples[target]++;
     }
     synchronized BroadcastFrame.Cue[] takeCues(){return director.drain();}
     private Frame matchingSample(int slot,Frame main,long now){
