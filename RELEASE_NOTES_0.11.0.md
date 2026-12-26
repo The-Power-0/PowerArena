@@ -9,4 +9,4 @@ Combined update over 0.8.3.
 - Existing GSI configurations continue working for scores and stats. For loadouts and authoritative history, re-download each PC’s PowerArena configuration from the temporary TV setup page; it adds player_weapons and map_round_wins and changes buffer/throttle to 100/200 ms. Restart CS2, not other services. Pairing tokens unchanged.
 - Existing 0.8.3 death/respawn stat recovery, stale scoreboard, local-only reception and signing retained.
 
-Automated tests cover timeline gaps/reset/backfill, spectator projection, own buy-phase weapon filtering, HTTP notifications and previous receiver behavior. Real CS2 payload compatibility, 100/200 ms performance and TV layout still need hardware validation.
+Automated tests cover timeline gaps/reset/public-history backfill, spectator projection, own buy-phase weapon filtering, HTTP notifications and previous receiver behavior. Real CS2 payload compatibility, 100/200 ms performance and TV layout still need hardware validation.

@@ -3,7 +3,7 @@ import org.json.JSONObject;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class MatchTimelineTest {
-    @Test public void unknownGapsBackfillAndReset(){
+    @Test public void unknownGapsBackfillAndReset() throws Exception {
         MatchTimeline t=new MatchTimeline();
         t.update("de_mirage","competitive","live","CT",3,2,"",null);
         assertEquals("?????",t.history());
