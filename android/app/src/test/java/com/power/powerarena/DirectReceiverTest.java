@@ -293,7 +293,7 @@ public class DirectReceiverTest {
         JSONObject p=watching(13,7,"over");p.getJSONObject("map").put("phase","gameover");
         e.ingest(0,p);ArenaState s=e.snapshot();
         assertEquals("spectator",s.scene);assertEquals("gameover",s.broadcast.phase);
-        assertEquals("FINAL SCORE",s.broadcast.cue.title);assertEquals("",s.broadcast.cue.sound);
+        assertEquals("CT MATCH VICTORY",s.broadcast.cue.title);assertEquals("",s.broadcast.cue.sound);
     }
 }
 

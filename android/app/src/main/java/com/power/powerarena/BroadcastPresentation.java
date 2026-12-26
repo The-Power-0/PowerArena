@@ -9,7 +9,7 @@ final class BroadcastPresentation {
         if(cue!=null)return cue.type.equals("map_intro")?mapName(s.map):cue.title;
         if(s.broadcast!=null){
             if(s.scene.equals("stale_score"))return "LAST KNOWN SCORE";
-            if(s.broadcast.phase.equals("gameover")&&ArenaState.scoreOnly(s.scene))return "FINAL SCORE";
+            if(s.broadcast.phase.equals("gameover")&&ArenaState.scoreOnly(s.scene))return MatchDirector.publicFinal(s);
             if(s.broadcast.phase.equals("intermission"))return "INTERMISSION";
             if(s.broadcast.phase.equals("warmup"))return "WARMUP";
         }
@@ -35,7 +35,7 @@ final class BroadcastPresentation {
     }
     static String detail(ArenaState s,BroadcastFrame.Cue cue){
         if(cue!=null)return cue.detail;
-        if(s.scene.equals("spectator"))return "PUBLIC SCOREBOARD  /  PLAYER VIEW UNAVAILABLE";
+        if(s.scene.equals("spectator"))return s.broadcast!=null&&s.broadcast.phase.equals("gameover")?"FINAL RESULT  /  PUBLIC SCORE":"PUBLIC SCOREBOARD  /  PLAYER VIEW UNAVAILABLE";
         if(s.scene.equals("stale_score"))return "TELEMETRY PAUSED";
         if(s.broadcast!=null&&!s.broadcast.context.isEmpty())return s.broadcast.context;
         switch(s.scene){

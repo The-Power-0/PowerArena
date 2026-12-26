@@ -69,7 +69,7 @@ public class MatchDirectorTest {
         feed(d,state("spectator",12,7,"",""),"live",null,100);
         ArenaState s=state("spectator",13,7,"","???????????????????C");
         feed(d,s,"gameover",null,200);BroadcastFrame.Cue[] cues=d.drain();
-        assertTrue(has(cues,"match_final"));assertEquals("FINAL SCORE",d.frame(s,200).cue.title);
+        assertTrue(has(cues,"match_final"));assertEquals("CT MATCH VICTORY",d.frame(s,200).cue.title);
         assertEquals("",d.frame(s,200).cue.sound);
         assertEquals("FINAL",BroadcastPresentation.roundLabel(s.withBroadcast(d.frame(s,200))));
     }
@@ -103,5 +103,23 @@ public class MatchDirectorTest {
         l.capture(3,new int[]{8,2,3,1});
         assertArrayEquals(new int[]{10,3,3,1},l.stats());assertEquals(1,l.delta(3));
         l.capture(5,new int[]{14,4,3,2});assertEquals(-1,l.delta(3));
+    }
+    @Test public void neutralFinalUpgradesExactlyOnceWhenOwnIdentityReturns(){
+        MatchDirector d=new MatchDirector(cfg);
+        feed(d,state("spectator",12,7,"",""),"live",null,100);
+        feed(d,state("spectator",13,7,"",""),"gameover",null,200);
+        assertTrue(has(d.drain(),"match_final"));
+        feed(d,state("match_win",13,7,"CT",""),"gameover",null,400);
+        BroadcastFrame.Cue[] cues=d.drain();assertEquals(1,cues.length);
+        assertEquals("match_win",cues[0].sound);
+        feed(d,state("match_win",13,7,"CT",""),"gameover",null,500);
+        assertEquals(0,d.drain().length);
+    }
+    @Test public void ownFreezeToLiveAcrossMissingPlayerViewIsStillVerified(){
+        MatchDirector d=new MatchDirector(cfg);
+        feed(d,state("freeze",2,1,"CT","CCT"),"live",null,100);
+        feed(d,state("spectator",2,1,"","CCT"),"live",null,200);
+        feed(d,state("live",2,1,"CT","CCT"),"live",null,300);
+        assertTrue(has(d.drain(),"round_start"));
     }
 }

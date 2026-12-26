@@ -142,7 +142,7 @@ final class ArenaView extends View {
         }
         // Distinct event choreography, bounded and time-based; no strobe or hidden timer.
         float progress=ease(age/2.4f);
-        if(age<2.4f){
+        if(age<2.4f&&(state.broadcast==null||cue!=null)){
             int fade=(int)((35+95*eventEnergy)*CinematicMotion.pulse(age,2.4f));
             switch(visualScene(state,cue)){
                 case "warmup":case "freeze":case "live":
@@ -264,6 +264,44 @@ final class ArenaView extends View {
         }
         text(c,from>0?"R"+(from+1)+"–"+n:"GRAY = UNKNOWN",1222,365,12,MUTED,true,Paint.Align.RIGHT);
     }
+    /** Hero reveal on high-significance moments. The live scoreboard stays
+     * visible above the stage; the regular player panels return after the reveal. */
+    private void hero(Canvas c,BroadcastFrame.Cue cue,float age,int accent){
+        boolean personal=cue!=null&&cue.type.equals("mvp")||state.broadcast==null&&!state.mvp.isEmpty();
+        boolean finale=cue!=null&&cue.type.equals("match_final")||state.broadcast==null&&state.scene.startsWith("match_");
+        boolean intro=cue!=null&&cue.type.equals("map_intro")||state.broadcast==null&&state.scene.equals("warmup");
+        if(!(personal||finale||intro)||age<0||age>=3.8f)return;
+        float enter=CinematicMotion.smooth(age/.42f),exit=CinematicMotion.smooth((age-3.05f)/.75f);
+        float y=388+88*(1-enter)+270*exit;
+        c.save();c.clipRect(42,382,1238,655);c.translate(0,y);
+        round(c,0xff0e1828,42,0,1238,266,12);
+        // Angular stage wings, with a solid high-contrast center instead of
+        // a fullscreen flash. The original design uses the PowerArena palette.
+        path.reset();path.moveTo(42,0);path.lineTo(328,0);path.lineTo(184,266);path.lineTo(42,266);path.close();
+        solid(alpha(accent,39));c.drawPath(path,p);
+        path.reset();path.moveTo(1238,0);path.lineTo(1018,0);path.lineTo(1146,266);path.lineTo(1238,266);path.close();c.drawPath(path,p);
+        line(c,alpha(accent,145),3,59,8,1221,8);
+        for(int i=0;i<5;i++){float x=76+24*i;line(c,alpha(accent,65-i*8),2,x,18,x-52,116);}
+        String title=personal?(cue!=null?cue.title:state.mvp):intro?BroadcastPresentation.mapName(state.map):BroadcastPresentation.title(state,cue);
+        String eyebrow=personal?"ROUND MVP":intro?"MAP INTRODUCTION":"MATCH FINAL";
+        text(c,eyebrow,640,57,23,accent,true,Paint.Align.CENTER);
+        text(c,fit(title.toUpperCase(Locale.ROOT),75,1100),640,134,75,INK,true,Paint.Align.CENTER);
+        if(personal&&cue!=null&&cue.slot>=0&&state.broadcast!=null&&cue.slot<state.broadcast.cards.length){
+            BroadcastFrame.Card card=state.broadcast.cards[cue.slot];
+            text(c,"ROUND "+cue.round+"  /  VERIFIED MATCH STATISTICS",640,167,17,MUTED,true,Paint.Align.CENTER);
+            if(card.stats!=null)for(int j=0;j<4;j++){
+                float x=385+j*170;
+                text(c,STAT_LABELS[j],x,193,13,MUTED,true,Paint.Align.CENTER);
+                text(c,card.stats[j]<0?"—":Integer.toString(card.stats[j]),x,231,34,accent,true,Paint.Align.CENTER);
+            }
+        }else if(intro){
+            text(c,state.game.toUpperCase(Locale.ROOT)+"  /  MATCH PRESENTATION",640,183,21,MUTED,true,Paint.Align.CENTER);
+        }else if(finale){
+            text(c,state.ct+"  —  "+state.t,640,208,49,accent,true,Paint.Align.CENTER);
+        }
+        fill(c,alpha(accent,220),60,253,60+1160*enter,258);
+        c.restore();
+    }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);c.drawColor(0xff060b15);
         float scale=Math.min(getWidth()/1280f,getHeight()/720f);if(scale<=0)return;
@@ -305,6 +343,7 @@ final class ArenaView extends View {
                 ArenaState.Card card=state.cards[i];
                 card(c,card.name,card.stats,card.stats==null?-1:state.ct+state.t,card.loadout,i,state.cards.length,accent);
             }
+            hero(c,cue,age,accent);
         }
         text(c,testing?"SIMULATED TEST  •  REAL GSI DISABLED":demo?"SIMULATED DEMO  •  LEFT / RIGHT: SCENE":"LOCAL  •  MATCH ATMOSPHERE",43,686,15,MUTED,true,Paint.Align.LEFT);
         if(diagnostics){

@@ -12,13 +12,16 @@ final class MatchDirector {
     private final ArrayDeque<BroadcastFrame.Cue> newCues=new ArrayDeque<>();
     private final Map<String,Integer> counts=new TreeMap<>();
     private String map="",mode="",phase="",scene="";
-    private int total=-1,pending=-1;
+    private int total=-1,pending=-1,lastOwnTotal=-1;
+    private String lastOwnScene="";
+    private long lastOwnAt=-1,finalAt=-1;
+    private boolean finalPersonal;
     private long session,serial,lastAt=-1,scoreAt=-1;
     private BroadcastFrame.Cue featured;
     private int gaps,joins,conflicts;
     MatchDirector(DirectConfig cfg){config=cfg;}
     private void reset(){
-        map=mode=phase=scene="";total=pending=-1;lastAt=scoreAt=-1;featured=null;
+        map=mode=phase=scene=lastOwnScene="";total=pending=lastOwnTotal=-1;lastAt=scoreAt=lastOwnAt=finalAt=-1;featured=null;finalPersonal=false;
         emitted.clear();newCues.clear();for(CompletedLedger l:ledger)l.clear();
     }
     private void emit(long now,String key,String type,String title,String detail,String sound,int priority,long duration,int slot,int round){
@@ -48,11 +51,11 @@ final class MatchDirector {
             // A mid-match join establishes a baseline, not a replay of historical rounds.
             if(next==0&&(nextPhase.equals("warmup")||s.scene.equals("freeze")))
                 emit(now,"intro","map_intro","MATCH INITIALIZING","MAP INTRODUCTION","",45,5500,-1,0);
-            capture(samples,next);
+            capture(samples,next);rememberOwn(s,next,now);
             return;
         }
         boolean reconnect=primaryPacket&&lastAt>=0&&now-lastAt>15000;
-        if(reconnect){gaps++;pending=-1;featured=null;scoreAt=-1;for(CompletedLedger l:ledger)l.clear();}
+        if(reconnect){gaps++;pending=-1;featured=null;scoreAt=lastOwnAt=-1;lastOwnScene="";lastOwnTotal=-1;for(CompletedLedger l:ledger)l.clear();}
         if(next>total){
             if(!reconnect&&next==total+1){pending=next;scoreAt=now;}
             else{gaps++;pending=-1;scoreAt=-1;}
@@ -74,13 +77,18 @@ final class MatchDirector {
         }
         if(!reconnect){
             if(nextPhase.equals("gameover")&&!phase.equals("gameover")){
-                String title=verified(s)?(s.scene.equals("match_win")?"MATCH VICTORY":s.scene.equals("match_loss")?"MATCH COMPLETE":"MATCH DRAW"):"FINAL SCORE";
-                String sound=verified(s)&&s.scene.startsWith("match_")?s.scene:"";
-                emit(now,"final","match_final",title,"FINAL RESULT",sound,100,10000,-1,next);
+                finalAt=now;finalPersonal=verified(s)&&s.scene.startsWith("match_");
+                emit(now,"final","match_final",finalPersonal?personalFinal(s):publicFinal(s),"FINAL RESULT",
+                    finalPersonal?s.scene:"",100,10000,-1,next);
+            }else if(nextPhase.equals("gameover")&&finalAt>=0&&now-finalAt<=10000&&!finalPersonal&&verified(s)&&s.scene.startsWith("match_")){
+                // Upgrade a neutral public final once when the configured player
+                // identity returns; the earlier neutral cue had no personal anthem.
+                finalPersonal=true;
+                emit(now,"final_personal","match_final",personalFinal(s),"FINAL RESULT",s.scene,100,8000,-1,next);
             }else if(nextPhase.equals("intermission")&&!phase.equals("intermission"))
                 emit(now,"intermission:"+next,"intermission","INTERMISSION","SIDE SWITCH / BREAK","",75,6500,-1,next);
             if(verified(s)){
-                if(s.scene.equals("live")&&scene.equals("freeze")&&next==total){
+                if(s.scene.equals("live")&&lastOwnScene.equals("freeze")&&next==lastOwnTotal&&lastOwnAt>=0&&now-lastOwnAt<=15000){
                     if(featured!=null&&featured.round<=next)featured=null;
                     emit(now,"start:"+next,"round_start","ROUND "+(next+1),"PLAY IS LIVE","round_start",25,2300,-1,next+1);
                 }
@@ -105,8 +113,13 @@ final class MatchDirector {
                 }
             }
         }
-        total=next;phase=nextPhase;scene=s.scene;if(primaryPacket)lastAt=now;
+        total=next;phase=nextPhase;scene=s.scene;if(primaryPacket){lastAt=now;rememberOwn(s,next,now);}
     }
+    private void rememberOwn(ArenaState s,int next,long now){
+        if(verified(s)){lastOwnScene=s.scene;lastOwnTotal=next;lastOwnAt=now;}
+    }
+    static String publicFinal(ArenaState s){return s.ct>s.t?"CT MATCH VICTORY":s.t>s.ct?"T MATCH VICTORY":"MATCH DRAW";}
+    private static String personalFinal(ArenaState s){return s.scene.equals("match_win")?"MATCH VICTORY":s.scene.equals("match_loss")?"MATCH COMPLETE":"MATCH DRAW";}
     private int slots(){return config.shared?2:1;}
     private void capture(int[][] samples,int next){
         if(samples==null)return;
