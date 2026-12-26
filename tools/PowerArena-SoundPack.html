@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PowerArena SoundPack Generator</title>
+<style>
+*{box-sizing:border-box}body{background:#10141d;color:#e9edf6;font:16px system-ui,sans-serif;margin:0}main{max-width:880px;margin:auto;padding:36px 20px}h1{font-size:32px;margin:0}h2{font-size:19px;margin:0 0 14px}p{color:#adbacd;line-height:1.5}section{background:#19212e;border:1px solid #303b4e;border-radius:16px;padding:22px;margin-top:20px}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid #303b4e;padding:12px 0}.row label{flex:1;min-width:180px;font-weight:600}.row input{max-width:100%;color:#b8c3d4}.logo{background:#c23845;color:white;border-radius:12px;padding:12px;font-size:23px;font-weight:900}header{display:flex;gap:14px;align-items:center}button{background:#c23845;color:white;border:1px solid #e24c59;border-radius:9px;padding:12px 18px;font:inherit;cursor:pointer}button:disabled{opacity:.5}#status{color:#ffcb8e;min-height:24px}.muted{font-size:13px;color:#aebbd0}a{color:#a4cfff}
+</style></head><body><main><header><div class="logo">PA</div><div><h1>SoundPack Generator</h1><p style="margin:4px 0">PowerArena · Local audio toolkit</p></div></header>
+<p>Select audio you are authorized to copy for each event. The generator operates offline and does not send or download any files. Empty slots are skipped.</p>
+<section><h2>Event mapping</h2><div id="slots"></div><p class="muted">MP3, WAV, OGG, FLAC or M4A. Maximum 8 MiB per file, 32 MiB total including archive overhead. Playback is limited to 15 seconds on TV.</p></section>
+<section><label><input id="rights" type="checkbox"> I have permission to use and copy the selected files.</label><p><button id="build">Generate .powerpack</button></p><p id="status" role="status"></p></section>
+<p>Next: open PowerArena Settings on the Fire TV, visit the setup URL on this PC, choose Sound Studio, then import the downloaded pack. No game archives or assets are included.</p></main>
+<script>
+'use strict';
+const labels={round_start:'Round start / freeze time',ct_win:'Counter-Terrorists win',t_win:'Terrorists win',bomb_planted:'Bomb planted',bomb_defused:'Bomb defused',bomb_exploded:'Bomb exploded',match_win:'Match victory',match_loss:'Match defeat',match_draw:'Match draw',mvp_primary:'Primary player MVP',mvp_secondary:'Secondary player MVP'};
+const limit=8*1024*1024, packLimit=32*1024*1024;
+function ascii(b,offset,s){return [...s].every((c,i)=>b[offset+i]===c.charCodeAt(0));}
+function validAudio(b,ext){return b.length>=12&&({wav:ascii(b,0,'RIFF')&&ascii(b,8,'WAVE'),ogg:ascii(b,0,'OggS'),flac:ascii(b,0,'fLaC'),m4a:ascii(b,4,'ftyp'),mp3:ascii(b,0,'ID3')||(b[0]===255&&(b[1]&224)===224)})[ext]===true;}
+const crcTable=Array.from({length:256},(_,i)=>{let n=i;for(let j=0;j<8;j++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
+function crc32(bytes){let crc=0xffffffff;for(const b of bytes)crc=crcTable[(crc^b)&255]^(crc>>>8);return (crc^0xffffffff)>>>0;}
+function zip(entries){
+ const parts=[],central=[];let offset=0,centralSize=0;const enc=new TextEncoder();
+ for(const [name,data] of entries){
+  const n=enc.encode(name), crc=crc32(data);
+  const local=new Uint8Array(30+n.length), l=new DataView(local.buffer);
+  l.setUint32(0,0x04034b50,true);l.setUint16(4,20,true);l.setUint16(12,33,true);l.setUint32(14,crc,true);l.setUint32(18,data.length,true);l.setUint32(22,data.length,true);l.setUint16(26,n.length,true);local.set(n,30);
+  const c=new Uint8Array(46+n.length), d=new DataView(c.buffer);d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint16(14,33,true);d.setUint32(16,crc,true);d.setUint32(20,data.length,true);d.setUint32(24,data.length,true);d.setUint16(28,n.length,true);d.setUint32(42,offset,true);c.set(n,46);
+  parts.push(local,data);central.push(c);offset+=local.length+data.length;centralSize+=c.length;
+ }
+ const end=new Uint8Array(22), e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,entries.length,true);e.setUint16(10,entries.length,true);e.setUint32(12,centralSize,true);e.setUint32(16,offset,true);
+ const result=new Blob([...parts,...central,end],{type:'application/zip'});if(result.size>packLimit)throw Error('Pack is larger than 32 MiB. Remove or shorten some audio.');return result;
+}
+async function createPack(files){
+ const entries=[['format.txt',new TextEncoder().encode('PowerArena SoundPack v1')]];let total=0;
+ for(const [slot,file] of Object.entries(files)){
+  if(!Object.prototype.hasOwnProperty.call(labels,slot))throw Error('Unknown event');
+  const ext=file.name.split('.').pop().toLowerCase();
+  if(file.size>limit)throw Error(labels[slot]+' exceeds 8 MiB.');
+  total+=file.size;if(total>packLimit)throw Error('Pack exceeds 32 MiB.');
+  const b=new Uint8Array(await file.arrayBuffer());if(!validAudio(b,ext))throw Error(labels[slot]+': unsupported or invalid audio.');
+  entries.push([slot+'.'+ext,b]);
+ }
+ if(entries.length===1)throw Error('Select at least one audio file.');return zip(entries);
+}
+if(typeof document!=='undefined'){
+ const inputs={};for(const [slot,label] of Object.entries(labels)){const row=document.createElement('div');row.className='row';const title=document.createElement('label');title.htmlFor=slot;title.textContent=label;const f=document.createElement('input');f.id=slot;f.type='file';f.accept='.mp3,.wav,.ogg,.flac,.m4a';inputs[slot]=f;row.append(title,f);document.querySelector('#slots').append(row);}
+ const button=document.querySelector('#build'),status=document.querySelector('#status');
+ button.onclick=async()=>{button.disabled=true;try{if(!document.querySelector('#rights').checked)throw Error('Confirm permission first.');status.textContent='Building pack…';const selected={};for(const [slot,input] of Object.entries(inputs))if(input.files[0])selected[slot]=input.files[0];const blob=await createPack(selected);const url=URL.createObjectURL(blob), a=document.createElement('a');a.href=url;a.download='PowerArena.powerpack';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);status.textContent='Pack generated: '+(blob.size/1024/1024).toFixed(2)+' MiB';}catch(e){status.textContent=e.message;}finally{button.disabled=false;}};
+}
+</script></body></html>

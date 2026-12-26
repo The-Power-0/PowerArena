@@ -25,6 +25,8 @@ final class DirectEngine {
     private final String[] lastReason={"no authenticated packet","no authenticated packet"};
     private final String[] lastShape={"",""};
     private long sceneId;
+    private int mvpSlot=-1;
+    synchronized int mvpSlot(){return mvpSlot;}
     private String previous="";
     DirectEngine(DirectConfig config,Clock clock){this.config=config;this.clock=clock;}
     private static JSONObject obj(JSONObject o,String k){JSONObject v=o.optJSONObject(k);return v==null?new JSONObject():v;}
@@ -140,7 +142,7 @@ final class DirectEngine {
         lastDiagnostic[slot]=entry;repeated[slot]=1;lastDiagnosticAt[slot]=clock.now();
     }
     synchronized String diagnosticReport(){
-        long now=clock.now();StringBuilder b=new StringBuilder("PowerArena 0.11.0 — receiver diagnostics\nNo raw payloads or credentials.\n");
+        long now=clock.now();StringBuilder b=new StringBuilder("PowerArena 0.12.0 — receiver diagnostics\nNo raw payloads or credentials.\n");
         for(int i=0;i<2;i++)b.append(i==0?"Primary":"Secondary").append(": ").append(lastReason[i])
             .append(" | last accepted packet ").append(received[i]<0?"none":Math.max(0,now-received[i])+" ms ago").append("\n").append(lastShape[i]).append("\n");
         b.append("Verified boundary samples: primary=").append(completed[0]!=null?"available":"waiting").append(", secondary=").append(completed[1]!=null?"available":"waiting").append("\n");
@@ -230,11 +232,11 @@ final class DirectEngine {
             else if(f.roundPhase.equals("over"))scene=f.winner.equals(f.team)?"round_win":one(f.winner,"CT","T")?"round_loss":"round_over";
             else scene=f.roundPhase.equals("freezetime")?"freeze":"live";
         }
-        Frame[] matches=new Frame[2];String name="";
+        Frame[] matches=new Frame[2];String name="";mvpSlot=-1;
         if(f!=null&&!f.scoreOnly()){
             for(int i=0;i<2;i++){
                 matches[i]=matchingSample(i,f,now);
-                if(name.isEmpty()&&f.done()&&matches[i]!=null&&matches[i].done()&&matches[i].round==f.round&&earned[i])name=config.names[i];
+                if(name.isEmpty()&&f.done()&&matches[i]!=null&&matches[i].done()&&matches[i].round==f.round&&earned[i]){name=config.names[i];mvpSlot=i;}
             }
         }
         String key=scene+(f==null?"":":"+f.map+":"+f.mode+":"+f.total()+":"+f.team)+":"+name;
@@ -247,3 +249,4 @@ final class DirectEngine {
     }
     synchronized boolean receiving(int slot){return received[slot]>=0&&clock.now()-received[slot]<=15000;}
 }
+

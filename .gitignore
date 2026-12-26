@@ -11,3 +11,7 @@ android/**/build/
 *.jks
 *.p12
 *.keystore
+
+
+# User-generated audio packs
+*.powerpack

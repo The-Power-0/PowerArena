@@ -19,6 +19,8 @@ public final class MainActivity extends Activity {
     private ArenaView arena;
     private DirectServer server;
     private DirectConfig config;
+    private SoundLibrary soundLibrary;
+    private SoundPlayback soundPlayback;
     private SharedPreferences prefs;
     private String ip="", setupKey="";
     private boolean demo, lowPower, showingSettings, resumed, testing, diagnostics;
@@ -63,6 +65,11 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs=getSharedPreferences("arena",MODE_PRIVATE);
+        try{
+            soundLibrary=new SoundLibrary(new java.io.File(getFilesDir(),"sound-studio"));
+            soundPlayback=new SoundPlayback(handler,soundLibrary);
+            soundPlayback.enabled(prefs.getBoolean("sound_enabled",true));
+        }catch(java.io.IOException e){android.util.Log.w("PowerArena","Sound storage unavailable");}
         lowPower=prefs.getBoolean("low_power",false);
         fpsProfile=prefs.getString("fps_profile",lowPower?"20":"Auto");
         intensity=prefs.getInt("intensity",1);diagnostics=prefs.getBoolean("diagnostics",false);
@@ -90,7 +97,7 @@ public final class MainActivity extends Activity {
             View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|
             View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
-    private void closeServer(){if(server!=null){server.close();server=null;}}
+    private void closeServer(){if(soundPlayback!=null)soundPlayback.stop();if(server!=null){server.close();server=null;}}
     private void ensureServer(){
         if(!resumed||config==null||demo&&!showingSettings){closeServer();return;}
         String current=DirectServer.lanIp();
@@ -98,6 +105,10 @@ public final class MainActivity extends Activity {
         if(server!=null&&("LISTENER ERROR".equals(server.status)||server.testing!=testing))closeServer();
         if(server==null&&!ip.isEmpty()){
             server=new DirectServer(config,ip,DirectConfig.PORT,SystemClock::elapsedRealtime,testing);
+            DirectServer source=server;
+            if(soundLibrary!=null)server.sound(soundLibrary,
+                event->handler.post(()->{if(server==source&&resumed&&!showingSettings&&!testing&&!demo)soundPlayback.play(event,false);}),
+                event->handler.post(()->{if(server==source&&resumed&&showingSettings)soundPlayback.play(event,true);}));
             server.setup(showingSettings?setupKey:"");server.onChange(this::requestDelivery);server.start();
         }else if(server!=null)server.setup(showingSettings?setupKey:"");
     }
@@ -109,7 +120,7 @@ public final class MainActivity extends Activity {
         if(!showingSettings&&demo){arena.update(ArenaState.demo(sceneIndex),"DEMO");handler.postDelayed(demoTick,6500);}
     }
     private void display(){
-        showingSettings=false;setupKey="";info=null;
+        showingSettings=false;setupKey="";info=null;if(soundPlayback!=null)soundPlayback.stop();
         if(server!=null)server.setup("");
         if(arena.getParent() instanceof android.view.ViewGroup)((android.view.ViewGroup)arena.getParent()).removeView(arena);
         setContentView(arena);arena.requestFocus();immersive();refresh();
@@ -124,7 +135,7 @@ public final class MainActivity extends Activity {
         e.setInputType(numeric?InputType.TYPE_CLASS_NUMBER:InputType.TYPE_CLASS_TEXT);return e;
     }
     private void settings(){
-        testing=false;showingSettings=true;setupKey=DirectConfig.random(8);arena.running(false);immersive();
+        testing=false;showingSettings=true;if(soundPlayback!=null)soundPlayback.stop();setupKey=DirectConfig.random(16);arena.running(false);immersive();
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(36),dp(18),dp(36),dp(24));root.setBackgroundColor(0xff0b1424);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(root);
@@ -150,6 +161,12 @@ public final class MainActivity extends Activity {
         Spinner effects=new Spinner(this);effects.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Low","Balanced","High"}));
         effects.setSelection(Math.max(0,Math.min(2,intensity)));root.addView(effects);
         CheckBox diag=new CheckBox(this);diag.setText("Show FPS, render target and CPU draw diagnostics");diag.setChecked(diagnostics);root.addView(diag);
+        CheckBox audio=new CheckBox(this);audio.setText("Enable local match audio (Sound Studio on PC)");
+        audio.setChecked(prefs.getBoolean("sound_enabled",true));root.addView(audio);
+        audio.setOnCheckedChangeListener((b,checked)->{
+            prefs.edit().putBoolean("sound_enabled",checked).apply();
+            if(soundPlayback!=null)soundPlayback.enabled(checked);
+        });
         Runnable applyVisual=()->{
             fpsProfile=profiles[fps.getSelectedItemPosition()];intensity=effects.getSelectedItemPosition();diagnostics=diag.isChecked();
             lowPower=fpsProfile.equals("20");prefs.edit().putString("fps_profile",fpsProfile).putInt("intensity",intensity)
@@ -195,7 +212,7 @@ public final class MainActivity extends Activity {
                 .setMessage("Both previous PowerArena GSI files will stop working. Download new files and replace only the PowerArena file on each PC.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Reset",(d,w)->{
                     config=new DirectConfig(config.names,config.ids,new String[]{DirectConfig.random(32),DirectConfig.random(32)},config.shared);
-                    saveConfig(config);closeServer();setupKey=DirectConfig.random(8);refresh();
+                    saveConfig(config);closeServer();setupKey=DirectConfig.random(16);refresh();
                 }).show();
         });
         setContentView(scroll);save.requestFocus();refresh();updateInfo();
@@ -207,7 +224,7 @@ public final class MainActivity extends Activity {
         if(server==null||!"LISTENING".equals(server.status)){info.setText("Receiver: "+(server==null?"starting":server.status));return;}
         info.setText("On each PC open: http://"+ip+":"+DirectConfig.PORT+"/setup/"+setupKey+
             "\nPrimary: "+(server.engine.receiving(0)?"receiving":"waiting")+"   •   Secondary: "+(server.engine.receiving(1)?"receiving":"waiting")+
-            "\nOpen the setup page for sanitized receiver diagnostics.\nPrivate LAN only. Links close when you leave settings.");
+            "\nOpen the setup page for diagnostics and Sound Studio.\nPrivate LAN only. Links close when you leave settings.");
     }
     @Override protected void onResume(){super.onResume();resumed=true;immersive();refresh();}
     @Override protected void onPause(){resumed=false;testing=false;handler.removeCallbacks(liveTick);handler.removeCallbacks(demoTick);handler.removeCallbacks(delivery);deliveryPending.set(false);arena.running(false);closeServer();super.onPause();}
@@ -228,3 +245,4 @@ public final class MainActivity extends Activity {
         super.onBackPressed();
     }
 }
+
