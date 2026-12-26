@@ -141,11 +141,20 @@ final class DirectServer implements AutoCloseable {
                 synchronized(engine){
                     accepted=engine.ingest(slot,payload);
                     if(accepted){
-                        BroadcastFrame.Cue best=null;
-                        for(BroadcastFrame.Cue cue:engine.takeCues())
-                            if(soundLibrary!=null&&!cue.sound.isEmpty()&&soundLibrary.present(cue.sound)&&
-                                (best==null||cue.priority>best.priority))best=cue;
-                        if(best!=null&&setupKey.isEmpty())audioEvent.accept(best.sound);
+                        BroadcastFrame.Cue[] cues=engine.takeCues();
+                        if(soundLibrary!=null&&setupKey.isEmpty()){
+                            ArenaState state=engine.snapshot();
+                            String best="",roundResult="";int priority=-1;
+                            for(BroadcastFrame.Cue cue:cues){
+                                String route=SoundRouting.route(cue,state,soundLibrary);
+                                int value=SoundRouting.priority(route);
+                                if(cue.type.equals("round_result"))roundResult=route;
+                                if(!route.isEmpty()&&value>priority){best=route;priority=value;}
+                            }
+                            if(!best.isEmpty()){audioEvent.accept(best);
+                                if((best.equals("bomb_defused")||best.equals("bomb_exploded"))&&!roundResult.isEmpty())audioEvent.accept(roundResult);
+                            }
+                        }
                     }
                 }
                 if(accepted)signal();reply(out,accepted?200:403,null,null);
@@ -167,27 +176,38 @@ final class DirectServer implements AutoCloseable {
             reply(out,403,null,null);return;
         }
         String size=headers.get("content-length");
-        if(size==null||!size.matches("[0-9]{1,8}")){reply(out,400,null,null);return;}
+        if(size==null||!size.matches("[0-9]{1,9}")){reply(out,400,null,null);return;}
         int len=Integer.parseInt(size);
         String action=path[4];
-        int limit=action.equals("pack")?SoundLibrary.PACK_LIMIT:action.equals("upload")?SoundLibrary.FILE_LIMIT:0;
+        int limit=action.equals("pack")?SoundLibrary.PACK_LIMIT:action.equals("settings")?4096:0;
         if(len>limit){reply(out,413,null,null);return;}
         if("100-continue".equalsIgnoreCase(headers.get("expect"))){out.write("HTTP/1.1 100 Continue\r\n\r\n".getBytes(StandardCharsets.US_ASCII));out.flush();}
-        sock.setSoTimeout(3000);long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(30);
-        byte[] body=new byte[len];
-        for(int offset=0;offset<len;){
-            if(System.nanoTime()>until)throw new IOException("deadline");
-            int n=in.read(body,offset,len-offset);if(n<0)throw new EOFException();offset+=n;
-        }
-        if(closed||!DirectConfig.equal(key,setupKey)){reply(out,403,null,null);return;}
+        sock.setSoTimeout(10000);long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(180);
         try{
-            if(action.equals("pack")&&path.length==5)lib.importPack(new ByteArrayInputStream(body));
-            else if(action.equals("upload")&&path.length==7)lib.upload(path[5],path[6],body);
-            else if(action.equals("remove")&&path.length==6)lib.remove(path[5]);
-            else if(action.equals("preview")&&path.length==6&&lib.present(path[5]))previewEvent.accept(path[5]);
-            else{reply(out,400,"text/plain","Unknown audio action or missing sound");return;}
+            if(action.equals("pack")&&path.length==5){
+                File incoming=lib.incoming();
+                try{
+                    try(FileOutputStream file=new FileOutputStream(incoming)){
+                        byte[] buffer=new byte[65536];int left=len;
+                        while(left>0){
+                            if(System.nanoTime()>until||closed||!DirectConfig.equal(key,setupKey))throw new IOException("Upload expired");
+                            int n=in.read(buffer,0,Math.min(left,buffer.length));if(n<0)throw new EOFException();file.write(buffer,0,n);left-=n;
+                        }
+                    }
+                    if(closed||!DirectConfig.equal(key,setupKey)){reply(out,403,null,null);return;}
+                    try(InputStream pack=new FileInputStream(incoming)){lib.importPack(pack);}
+                }finally{incoming.delete();}
+            }else{
+                byte[] body=new byte[len];int offset=0;
+                while(offset<len){if(System.nanoTime()>until)throw new IOException("deadline");int n=in.read(body,offset,len-offset);if(n<0)throw new EOFException();offset+=n;}
+                if(closed||!DirectConfig.equal(key,setupKey)){reply(out,403,null,null);return;}
+                if(action.equals("settings")&&path.length==5)lib.settings(body);
+                else if(action.equals("clear")&&path.length==5)lib.clear();
+                else if(action.equals("preview")&&path.length==6&&lib.preview(path[5])!=null)previewEvent.accept(path[5]);
+                else{reply(out,400,"text/plain","Unknown audio action");return;}
+            }
             reply(out,200,"text/plain","OK");
-        }catch(IOException e){reply(out,400,"text/plain","Invalid audio, pack or storage error");}
+        }catch(IOException e){reply(out,400,"text/plain","Invalid v2 pack, audio hash, or storage error");}
     }
     private static void reply(OutputStream out,int code,String type,String body)throws IOException{
         String reason=code==200?"OK":code==400?"Bad Request":code==403?"Forbidden":code==413?"Payload Too Large":"Not Found";
