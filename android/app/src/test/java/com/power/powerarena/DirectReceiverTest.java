@@ -248,4 +248,52 @@ public class DirectReceiverTest {
             }
         }
     }
+    @Test public void broadcastRetainsOnlyVerifiedCountersAndHandlesBothDeadPublicResult() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        e.ingest(0,packet(0,"over",2,1,0));e.ingest(1,packet(1,"over",2,1,0));e.takeCues();
+        JSONObject dead=watching(3,1,"over");
+        dead.getJSONObject("map").put("round_wins",new JSONObject("{\"4\":\"ct_win_elimination\"}"));
+        dead.getJSONObject("player").getJSONObject("match_stats").put("kills",999);
+        e.ingest(0,dead);ArenaState state=e.snapshot();
+        assertEquals("spectator",state.scene);assertEquals(0,state.cards.length);
+        assertEquals(3,state.broadcast.cards[0].round);assertEquals(9,state.broadcast.cards[0].stats[0]);
+        assertEquals(9,state.broadcast.cards[1].stats[0]);assertNull(state.broadcast.cards[0].loadout);
+        assertEquals("round_result",state.broadcast.cue.type);
+        assertEquals("ct_win",state.broadcast.cue.sound);
+        assertEquals(1,e.takeCues().length);
+        e.ingest(0,dead);assertEquals(0,e.takeCues().length);
+    }
+    @Test public void broadcastLateSecondaryMvpAtBuyPhase() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        e.ingest(0,packet(0,"freezetime",0,0,0));e.ingest(1,packet(1,"freezetime",0,0,0));
+        e.ingest(0,packet(0,"over",1,0,0));e.ingest(1,packet(1,"over",1,0,0));e.takeCues();
+        e.ingest(0,packet(0,"freezetime",1,0,0));e.ingest(1,packet(1,"freezetime",1,0,1));
+        ArenaState state=e.snapshot();assertEquals("freeze",state.scene);
+        assertEquals("mvp_secondary",state.broadcast.cue.sound);assertEquals(1,state.broadcast.cards[1].stats[3]);
+        assertEquals(1,e.takeCues().length);
+    }
+    @Test public void sameTimestampScoreRollbackDoesNotRestartSession() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        e.ingest(0,packet(0,"live",4,3,0));long session=e.snapshot().broadcast.session;
+        JSONObject rollback=packet(0,"live",3,3,0);
+        rollback.getJSONObject("provider").put("timestamp",1007);
+        assertFalse(e.ingest(0,rollback));assertEquals(4,e.snapshot().ct);assertEquals(session,e.snapshot().broadcast.session);
+        assertTrue(e.diagnosticReport().contains("Ignored score regressions: 1"));
+    }
+    @Test public void zeroScoreRequiresConfirmedRestartAndNewSession() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        e.ingest(0,packet(0,"live",4,3,0));long session=e.snapshot().broadcast.session;
+        JSONObject reset=packet(0,"freezetime",0,0,0);reset.getJSONObject("provider").put("timestamp",1008);
+        assertFalse(e.ingest(0,reset));assertEquals(4,e.snapshot().ct);now+=500;
+        assertTrue(e.ingest(0,reset));assertEquals(0,e.snapshot().ct);assertTrue(e.snapshot().broadcast.session>session);
+    }
+    @Test public void terminalMapPhaseSurvivesAbsentOwnIdentity() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        e.ingest(0,watching(12,7,"live"));
+        JSONObject p=watching(13,7,"over");p.getJSONObject("map").put("phase","gameover");
+        e.ingest(0,p);ArenaState s=e.snapshot();
+        assertEquals("spectator",s.scene);assertEquals("gameover",s.broadcast.phase);
+        assertEquals("CT MATCH VICTORY",s.broadcast.cue.title);assertEquals("",s.broadcast.cue.sound);
+    }
 }
+

@@ -15,15 +15,21 @@ final class ArenaState {
     final int ct, t, round;
     final Card[] cards;
     final String timeline;
+    final BroadcastFrame broadcast;
     ArenaState(String scene, long id, String map, String game, String team, int ct,
                int t, int round, String mvp, Card[] cards) {
         this(scene,id,map,game,team,ct,t,round,mvp,cards,"");
     }
     ArenaState(String scene,long id,String map,String game,String team,int ct,int t,int round,String mvp,Card[] cards,String timeline){
+        this(scene,id,map,game,team,ct,t,round,mvp,cards,timeline,null);
+    }
+    private ArenaState(String scene,long id,String map,String game,String team,int ct,int t,int round,String mvp,Card[] cards,String timeline,BroadcastFrame broadcast){
+        this.broadcast=broadcast;
         this.timeline=timeline;
         this.scene=scene; this.id=id; this.map=map; this.game=game; this.team=team;
         this.ct=ct; this.t=t; this.round=round; this.mvp=mvp; this.cards=cards;
     }
+    ArenaState withBroadcast(BroadcastFrame frame){return new ArenaState(scene,id,map,game,team,ct,t,round,mvp,cards,timeline,frame);}
     static final class Card {
         final String name; final int[] stats; final Loadout loadout;
         Card(String name,int[] stats) { this(name,stats,null); }
@@ -31,7 +37,7 @@ final class ArenaState {
     }
     boolean samePresentation(ArenaState b){
         if(b==null||id!=b.id||ct!=b.ct||t!=b.t||round!=b.round||!scene.equals(b.scene)||!map.equals(b.map)||
-            !game.equals(b.game)||!team.equals(b.team)||!mvp.equals(b.mvp)||!timeline.equals(b.timeline)||cards.length!=b.cards.length)return false;
+            !game.equals(b.game)||!team.equals(b.team)||!mvp.equals(b.mvp)||!timeline.equals(b.timeline)||cards.length!=b.cards.length||(broadcast==null?b.broadcast!=null:!broadcast.same(b.broadcast)))return false;
         for(int i=0;i<cards.length;i++){
             Card a=cards[i],c=b.cards[i];
             if(!a.name.equals(c.name)||!Arrays.equals(a.stats,c.stats)||(a.loadout==null?c.loadout!=null:!a.loadout.same(c.loadout)))return false;
@@ -85,3 +91,4 @@ final class ArenaState {
                 i==9?"Player Two":"",new Card[]{new Card("Player One",new int[]{18,10,4,2},Loadout.of("weapon_m4a1","weapon_usp_silencer")),new Card("Player Two",new int[]{15,11,6,3},Loadout.of("weapon_awp","weapon_deagle"))},"CCTTCTCCCTCTCCTT");
     }
 }
+

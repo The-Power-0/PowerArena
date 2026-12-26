@@ -6,8 +6,8 @@ android {
         applicationId 'com.power.powerarena'
         minSdk 23
         targetSdk 34
-        versionCode 110
-        versionName '0.11.0'
+        versionCode 130
+        versionName '0.13.0'
     }
     signingConfigs {
         if (System.getenv('ARENA_KEYSTORE')) {
@@ -34,3 +34,4 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
 }
+

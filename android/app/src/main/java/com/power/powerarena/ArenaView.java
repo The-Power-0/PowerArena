@@ -45,24 +45,47 @@ final class ArenaView extends View {
     void update(ArenaState next,String message){
         if(message.equals(status)&&next.samePresentation(state))return;
         long now=SystemClock.uptimeMillis();
-        boolean sourceChanged=!message.equals(status)||!next.map.equals(state.map)||(next.scene.equals("idle")!=state.scene.equals("idle"));
-        boolean sceneChanged=next.id!=state.id||!next.scene.equals(state.scene)||!next.team.equals(state.team)||sourceChanged;
+        boolean sourceChanged=!message.equals(status)||!next.map.equals(state.map)||(next.scene.equals("idle")!=state.scene.equals("idle"))||
+            (next.broadcast!=null&&state.broadcast!=null&&next.broadcast.session!=state.broadcast.session);
+        BroadcastFrame.Cue cue=next.broadcast==null?null:next.broadcast.cue;
+        BroadcastFrame.Cue oldCue=state.broadcast==null?null:state.broadcast.cue;
+        boolean newCue=cue!=null&&(oldCue==null||oldCue.id!=cue.id);
+        boolean sceneChanged=!next.scene.equals(state.scene)||!next.team.equals(state.team)||sourceChanged;
         if(sourceChanged){oldCt=next.ct;oldT=next.t;scoreChanged=now;}
         else if(next.ct!=state.ct||next.t!=state.t){oldCt=state.ct;oldT=state.t;scoreChanged=now;}
-        String nextHype=hype.update(next,message);
-        boolean spotlight=!next.mvp.isEmpty()&&!next.mvp.equals(state.mvp);
-        if(sceneChanged||spotlight){
+        String nextHype=next.broadcast==null?hype.update(next,message):next.broadcast.context;
+        boolean spotlight=next.broadcast==null&&!next.mvp.isEmpty()&&!next.mvp.equals(state.mvp);
+        if(sceneChanged||newCue||spotlight||(oldCue!=null&&cue==null)){
             oldShade=mix(oldShade,shade,ease((now-changed)/650f));shade=color(next);changed=now;glow=makeGlow(shade);
-            eventEnergy=CinematicMotion.energy(next.scene,nextHype,!next.mvp.isEmpty());
-        }else if(!nextHype.equals(hypeLabel)){
-            // Late completed-round milestones enrich the current scene without replaying it.
-            eventEnergy=Math.max(eventEnergy,CinematicMotion.energy(next.scene,nextHype,!next.mvp.isEmpty()));
+            eventEnergy=cue==null?CinematicMotion.energy(next.scene,nextHype,spotlight):
+                cue.priority>=90?1f:cue.priority>=60?.76f:cue.priority>=40?.50f:.28f;
         }
         if(!next.map.equals(state.map))mapAtmosphere.select(next.map);
         hypeLabel=nextHype;state=next;status=message;invalidate();
     }
+    private BroadcastFrame.Cue activeCue(){
+        BroadcastFrame.Cue cue=state.broadcast==null?null:state.broadcast.cue;
+        return cue!=null&&cue.active(SystemClock.elapsedRealtime())?cue:null;
+    }
+    private static String visualScene(ArenaState s,BroadcastFrame.Cue cue){
+        if(cue==null)return s.scene;
+        switch(cue.type){
+            case "round_result":case "mvp":case "milestone":return "round_win";
+            case "match_final":return s.scene.equals("match_loss")?"match_loss":s.scene.equals("match_draw")?"match_draw":"match_win";
+            case "intermission":return "intermission";
+            case "map_intro":return "warmup";
+            case "round_start":return "live";
+            default:return cue.type.startsWith("bomb_")?cue.type:s.scene;
+        }
+    }
     private static int color(ArenaState s){
-        if(!s.mvp.isEmpty())return 0xffffcc72;
+        BroadcastFrame.Cue cue=s.broadcast==null?null:s.broadcast.cue;
+        if(cue!=null){
+            if(cue.type.equals("mvp")||cue.type.equals("milestone"))return 0xffffcc72;
+            if(cue.type.equals("round_result"))return cue.sound.equals("ct_win")?CT:T;
+            if(cue.type.equals("match_final"))return s.scene.equals("match_loss")?0xffe45a72:0xffc3a2ff;
+        }
+        if(s.broadcast==null&&!s.mvp.isEmpty())return 0xffffcc72;
         switch(s.scene){
             case "bomb_planted":return 0xffff753d;
             case "bomb_defused":return 0xff5fd9ff;
@@ -99,9 +122,13 @@ final class ArenaView extends View {
     private static int mix(int a,int b,float f){return Color.rgb((int)(Color.red(a)+(Color.red(b)-Color.red(a))*f),
         (int)(Color.green(a)+(Color.green(b)-Color.green(a))*f),(int)(Color.blue(a)+(Color.blue(b)-Color.blue(a))*f));}
     private boolean finished(){return state.scene.startsWith("round_")||state.scene.startsWith("match_")||state.scene.equals("intermission")||state.scene.equals("bomb_defused")||state.scene.equals("bomb_exploded");}
-    private boolean celebration(){return state.scene.equals("round_win")||state.scene.equals("match_win")||!state.mvp.isEmpty();}
+    private boolean celebration(BroadcastFrame.Cue cue){
+        if(state.broadcast!=null)return cue!=null&&(cue.type.equals("mvp")||cue.type.equals("milestone")||cue.sound.equals("match_win")||
+            cue.type.equals("round_result")&&!state.team.isEmpty()&&cue.sound.equals(state.team.equals("CT")?"ct_win":"t_win"));
+        return state.scene.equals("round_win")||state.scene.equals("match_win")||!state.mvp.isEmpty();
+    }
     private void shader(Canvas c,Shader shader){solid(Color.WHITE);p.setShader(shader);c.drawRect(0,0,1280,720,p);p.setShader(null);}
-    private void atmosphere(Canvas c,float time,float age,int accent){
+    private void atmosphere(Canvas c,float time,float age,int accent,BroadcastFrame.Cue cue){
         mapAtmosphere.draw(c,time,lowPower);shader(c,blue);shader(c,orange);shader(c,glow);
         lighting.draw(c,time,accent,lowPower,intensity,eventEnergy,age);
         // Two depth planes, continuous sinusoidal movement (no periodic clock reset).
@@ -115,9 +142,9 @@ final class ArenaView extends View {
         }
         // Distinct event choreography, bounded and time-based; no strobe or hidden timer.
         float progress=ease(age/2.4f);
-        if(age<2.4f){
+        if(age<2.4f&&(state.broadcast==null||cue!=null)){
             int fade=(int)((35+95*eventEnergy)*CinematicMotion.pulse(age,2.4f));
-            switch(state.scene){
+            switch(visualScene(state,cue)){
                 case "warmup":case "freeze":case "live":
                     for(int i=0;i<4;i++){float reach=640*progress+i*18;line(c,alpha(accent,fade),3,640-reach,95+i*14,640+reach,95+i*14);}
                     break;
@@ -137,7 +164,7 @@ final class ArenaView extends View {
                 default:break;
             }
         }
-        if(celebration()&&age<5f){
+        if(celebration(cue)&&age<5f){
             int n=CinematicMotion.particles(intensity,lowPower,eventEnergy);
             for(int i=0;i<n;i++){
                 float theta=(float)(i*2.39996),velocity=(55+(i%9)*17)*(.6f+eventEnergy*.5f);
@@ -148,7 +175,7 @@ final class ArenaView extends View {
         }
     }
     private void scorePanel(Canvas c,float x,int value,int old,int color,String name,boolean own,float scoreAge){
-        float w=500,y=138,h=220;
+        float w=500,y=138,h=192;
         // Keep score geometry anchored; only actual score changes animate the digits.
         path.reset();path.moveTo(x+20,y);path.lineTo(x+w-18,y);path.lineTo(x+w,y+18);
         path.lineTo(x+w,y+h-18);path.lineTo(x+w-18,y+h);path.lineTo(x,y+h);
@@ -162,65 +189,118 @@ final class ArenaView extends View {
         if(own)text(c,"YOUR SIDE",x+w-28,y+43,15,color,true,Paint.Align.RIGHT);
         float f=CinematicMotion.enter(scoreAge,.58f);
         c.save();c.clipRect(x+22,y+54,x+w-22,y+h-10);
-        if(old!=value&&f<1)text(c,Integer.toString(old),x+w/2,y+177-46*f,134,alpha(INK,(int)(255*(1-f))),true,Paint.Align.CENTER);
-        text(c,Integer.toString(value),x+w/2,y+177+(old==value?0:46*(1-f)),134,alpha(INK,old==value?255:(int)(255*f)),true,Paint.Align.CENTER);
+        if(old!=value&&f<1)text(c,Integer.toString(old),x+w/2,y+151-46*f,112,alpha(INK,(int)(255*(1-f))),true,Paint.Align.CENTER);
+        text(c,Integer.toString(value),x+w/2,y+151+(old==value?0:46*(1-f)),112,alpha(INK,old==value?255:(int)(255*f)),true,Paint.Align.CENTER);
         c.restore();
         // Accent corners rather than a regulation-only progress meter.
         line(c,alpha(color,145),2,x+19,y+h-16,x+55,y+h-16);
         line(c,alpha(color,145),2,x+w-55,y+h-16,x+w-19,y+h-16);
     }
-    private void event(Canvas c,float age,int accent){
-        float f=CinematicMotion.enter(age,.72f);float y=397+10*(1-f);
-        // Central event lockup with distinct glyphs, unobstructed score.
-        round(c,0xf00b1422,291,y,989,y+105,11);
-        line(c,alpha(accent,140),2,309,y+4,971,y+4);
-        String title=headline(state.scene),sub=subtitle(state.scene);
-        if(!state.mvp.isEmpty()){sub=title+"  •  ROUND MVP";title=state.mvp.toUpperCase(Locale.ROOT);}
-        float titleSize=48+4*f;
-        text(c,fit(title,titleSize,648),640,y+59,titleSize,accent,true,Paint.Align.CENTER);
-        text(c,sub,640,y+87,16,MUTED,true,Paint.Align.CENTER);
-        if(!hypeLabel.isEmpty()){round(c,0xea182233,437,365,843,390,8);text(c,fit(hypeLabel.toUpperCase(Locale.ROOT),16,380),640,383,16,0xffffcc72,true,Paint.Align.CENTER);}
-        // Geometric wings animate outwards behind the lockup.
-        float wing=245*CinematicMotion.enter(age,.95f);
-        line(c,alpha(accent,130),3,275,y+52,275-wing,y+52);
-        line(c,alpha(accent,130),3,1005,y+52,1005+wing,y+52);
-        for(int i=0;i<4;i++){
-            float d=12+i*15;
-            line(c,alpha(accent,70-i*12),2,280-d,y+43,270-d,y+61);
-            line(c,alpha(accent,70-i*12),2,1000+d,y+43,1010+d,y+61);
+    private void event(Canvas c,float age,int accent,BroadcastFrame.Cue cue){
+        float f=CinematicMotion.enter(age,.5f),y=390+7*(1-f);
+        // Original PowerArena lower-third plate: layered edge, accent stripe and
+        // a dedicated stage for verified event graphics, always below the score.
+        round(c,0xf0101928,42,y,1238,y+117,12);
+        round(c,0xff1c2638,57,y+11,1223,y+105,8);
+        fill(c,alpha(accent,235),57,y+11,63,y+105);
+        fill(c,alpha(accent,110),73,y+13,1207,y+15);
+        String title=BroadcastPresentation.title(state,cue),sub=BroadcastPresentation.detail(state,cue);
+        boolean personal=cue!=null&&(cue.type.equals("mvp")||cue.type.equals("milestone"));
+        if(state.broadcast==null&&!state.mvp.isEmpty()){personal=true;sub=title+"  /  ROUND MVP";title=state.mvp;}
+        if(personal){
+            // Original trophy silhouette. No imported game or tournament assets.
+            solid(alpha(accent,210));path.reset();path.moveTo(89,y+36);path.lineTo(143,y+36);
+            path.lineTo(137,y+62);path.quadTo(116,y+82,95,y+62);path.close();c.drawPath(path,p);
+            stroke(alpha(accent,210),3);rect.set(79,y+42,100,y+61);c.drawArc(rect,65,225,false,p);
+            rect.set(132,y+42,153,y+61);c.drawArc(rect,-110,225,false,p);
+            fill(c,accent,112,y+72,120,y+84);fill(c,accent,99,y+84,133,y+89);
+            text(c,fit(title.toUpperCase(Locale.ROOT),46,790),177,y+63,46,INK,true,Paint.Align.LEFT);
+            text(c,fit(sub,18,790),178,y+89,18,accent,true,Paint.Align.LEFT);
+            text(c,cue!=null&&cue.type.equals("milestone")?"MILESTONE":"MVP",1196,y+72,37,accent,true,Paint.Align.RIGHT);
+        }else{
+            text(c,fit(title.toUpperCase(Locale.ROOT),51,1080),640,y+66,51,accent,true,Paint.Align.CENTER);
+            text(c,fit(sub,19,1080),640,y+93,19,MUTED,true,Paint.Align.CENTER);
+        }
+        if(cue!=null||state.broadcast==null&&personal){
+            float sweep=1134*CinematicMotion.enter(age,1.1f);
+            fill(c,alpha(accent,180),73,y+103,73+sweep,y+106);
         }
     }
-    private void card(Canvas c,ArenaState.Card card,int i,int accent,float age){
-        float x=42+i*602,y=530+14*(1-ease(Math.max(0,age-.12f*i)/.55f));
-        round(c,0xe10c1927,x,y,x+594,y+124,12);
-        line(c,alpha(accent,150),2,x+14,y+2,x+580,y+2);
-        text(c,fit(card.name.toUpperCase(Locale.ROOT),24,340),x+20,y+30,24,INK,true,Paint.Align.LEFT);
-        text(c,card.stats==null?"WAITING FOR VERIFIED STATS":"LAST COMPLETED ROUND",x+574,y+28,12,MUTED,true,Paint.Align.RIGHT);
+    private void card(Canvas c,String name,int[] stats,int sampleRound,Loadout kit,int i,int count,int accent){
+        float x=count==1?343:42+i*602,y=524,w=594;
+        round(c,0xf0101b2b,x,y,x+w,y+130,10);
+        fill(c,alpha(accent,175),x+14,y+1,x+w-14,y+3);
+        text(c,fit(name.toUpperCase(Locale.ROOT),26,305),x+20,y+31,26,INK,true,Paint.Align.LEFT);
+        String status=stats==null?"WAITING FOR STATS":sampleRound<0?"COMPLETED-ROUND STATS":sampleRound==0?"MATCH BASELINE":"VERIFIED THROUGH R"+sampleRound;
+        text(c,status,x+w-17,y+29,14,MUTED,true,Paint.Align.RIGHT);
         for(int j=0;j<4;j++){
             float px=x+75+j*148;
-            text(c,STAT_LABELS[j],px,y+49,12,MUTED,true,Paint.Align.CENTER);
-            text(c,card.stats==null||card.stats[j]<0?"—":Integer.toString(card.stats[j]),px,y+77,27,INK,true,Paint.Align.CENTER);
-            if(j<3)line(c,0x225b7490,1,x+148*(j+1),y+40,x+148*(j+1),y+80);
+            text(c,STAT_LABELS[j],px,y+53,13,MUTED,true,Paint.Align.CENTER);
+            text(c,stats==null||stats[j]<0?"—":Integer.toString(stats[j]),px,y+86,32,INK,true,Paint.Align.CENTER);
+            if(j<3)line(c,0x335b7490,1,x+148*(j+1),y+42,x+148*(j+1),y+91);
         }
-        line(c,0x335b7490,1,x+16,y+84,x+578,y+84);
-        if(card.loadout!=null){
-            text(c,"BUY PHASE",x+20,y+100,11,MUTED,true,Paint.Align.LEFT);
-            text(c,fit(card.loadout.primary.isEmpty()?"—":card.loadout.primary,19,245),x+112,y+110,19,accent,true,Paint.Align.LEFT);
-            text(c,fit(card.loadout.secondary.isEmpty()?"—":card.loadout.secondary,19,200),x+375,y+110,19,INK,true,Paint.Align.LEFT);
-            // Original abstract slot glyphs, not copied game models or artwork.
-            fill(c,alpha(accent,150),x+90,y+96,x+104,y+100);fill(c,alpha(accent,150),x+90,y+96,x+94,y+108);
-            fill(c,0x90eff5fc,x+353,y+96,x+365,y+100);fill(c,0x90eff5fc,x+353,y+96,x+357,y+108);
-        }else text(c,"LOADOUT — BUY PHASE SNAPSHOT UNAVAILABLE",x+20,y+108,12,MUTED,true,Paint.Align.LEFT);
+        line(c,0x335b7490,1,x+16,y+96,x+w-16,y+96);
+        if(kit!=null){
+            text(c,"BUY PHASE",x+20,y+119,13,MUTED,true,Paint.Align.LEFT);
+            text(c,fit(kit.primary.isEmpty()?"—":kit.primary,18,220),x+125,y+120,18,accent,true,Paint.Align.LEFT);
+            text(c,fit(kit.secondary.isEmpty()?"—":kit.secondary,18,220),x+365,y+120,18,INK,true,Paint.Align.LEFT);
+        }else if(stats!=null&&sampleRound>=0&&sampleRound<state.ct+state.t){
+            text(c,"LAST VERIFIED SAMPLE  /  AWAITING NEXT BOUNDARY",x+20,y+119,13,MUTED,true,Paint.Align.LEFT);
+        }
     }
     private void drawTimeline(Canvas c){
-        String history=state.timeline;if(history.isEmpty())return;
-        int n=history.length();float start=166,end=1133,step=(end-start)/n,bar=Math.min(22,step*.83f);
-        text(c,"ROUND HISTORY",42,525,13,MUTED,true,Paint.Align.LEFT);
-        for(int i=0;i<n;i++){
+        String history=state.timeline;int n=history.length();
+        round(c,0xd9111c2b,42,342,1238,378,7);
+        text(c,"ROUND HISTORY",55,365,14,MUTED,true,Paint.Align.LEFT);
+        if(n==0){text(c,"NO COMPLETED ROUNDS",640,365,14,MUTED,true,Paint.Align.CENTER);return;}
+        int from=Math.max(0,n-32),shown=n-from;float start=198,end=1085,step=(end-start)/shown,bar=Math.min(35,step*.82f);
+        for(int i=from;i<n;i++){
             char ch=history.charAt(i);int color=ch=='C'?CT:ch=='T'?T:0xff526071;
-            float x=start+i*step;round(c,alpha(color,ch=='?'?120:230),x,515,x+bar,526,Math.min(3,bar*.3f));
+            float x=start+(i-from)*step;round(c,alpha(color,ch=='?'?125:230),x,350,x+bar,370,3);
+            if(bar>=20&&ch!='?')text(c,ch=='C'?"C":"T",x+bar/2,365,12,0xff0b1522,true,Paint.Align.CENTER);
+            if(i>from&&(state.game.equals("competitive")||state.game.equals("premier"))&&(i==12||i==24)){
+                line(c,0xffcfdbea,1.5f,x-3,345,x-3,374);
+            }
         }
-        text(c,"GRAY: UNKNOWN",1238,525,12,MUTED,true,Paint.Align.RIGHT);
+        text(c,from>0?"R"+(from+1)+"–"+n:"GRAY = UNKNOWN",1222,365,12,MUTED,true,Paint.Align.RIGHT);
+    }
+    /** Hero reveal on high-significance moments. The live scoreboard stays
+     * visible above the stage; the regular player panels return after the reveal. */
+    private void hero(Canvas c,BroadcastFrame.Cue cue,float age,int accent){
+        boolean personal=cue!=null&&cue.type.equals("mvp")||state.broadcast==null&&!state.mvp.isEmpty();
+        boolean finale=cue!=null&&cue.type.equals("match_final")||state.broadcast==null&&state.scene.startsWith("match_");
+        boolean intro=cue!=null&&cue.type.equals("map_intro")||state.broadcast==null&&state.scene.equals("warmup");
+        if(!(personal||finale||intro)||age<0||age>=3.8f)return;
+        float enter=CinematicMotion.smooth(age/.42f),exit=CinematicMotion.smooth((age-3.05f)/.75f);
+        float y=388+88*(1-enter)+270*exit;
+        c.save();c.clipRect(42,382,1238,655);c.translate(0,y);
+        round(c,0xff0e1828,42,0,1238,266,12);
+        // Angular stage wings, with a solid high-contrast center instead of
+        // a fullscreen flash. The original design uses the PowerArena palette.
+        path.reset();path.moveTo(42,0);path.lineTo(328,0);path.lineTo(184,266);path.lineTo(42,266);path.close();
+        solid(alpha(accent,39));c.drawPath(path,p);
+        path.reset();path.moveTo(1238,0);path.lineTo(1018,0);path.lineTo(1146,266);path.lineTo(1238,266);path.close();c.drawPath(path,p);
+        line(c,alpha(accent,145),3,59,8,1221,8);
+        for(int i=0;i<5;i++){float x=76+24*i;line(c,alpha(accent,65-i*8),2,x,18,x-52,116);}
+        String title=personal?(cue!=null?cue.title:state.mvp):intro?BroadcastPresentation.mapName(state.map):BroadcastPresentation.title(state,cue);
+        String eyebrow=personal?"ROUND MVP":intro?"MAP INTRODUCTION":"MATCH FINAL";
+        text(c,eyebrow,640,57,23,accent,true,Paint.Align.CENTER);
+        text(c,fit(title.toUpperCase(Locale.ROOT),75,1100),640,134,75,INK,true,Paint.Align.CENTER);
+        if(personal&&cue!=null&&cue.slot>=0&&state.broadcast!=null&&cue.slot<state.broadcast.cards.length){
+            BroadcastFrame.Card card=state.broadcast.cards[cue.slot];
+            text(c,"ROUND "+cue.round+"  /  VERIFIED MATCH STATISTICS",640,167,17,MUTED,true,Paint.Align.CENTER);
+            if(card.stats!=null)for(int j=0;j<4;j++){
+                float x=385+j*170;
+                text(c,STAT_LABELS[j],x,193,13,MUTED,true,Paint.Align.CENTER);
+                text(c,card.stats[j]<0?"—":Integer.toString(card.stats[j]),x,231,34,accent,true,Paint.Align.CENTER);
+            }
+        }else if(intro){
+            text(c,state.game.toUpperCase(Locale.ROOT)+"  /  MATCH PRESENTATION",640,183,21,MUTED,true,Paint.Align.CENTER);
+        }else if(finale){
+            text(c,state.ct+"  —  "+state.t,640,208,49,accent,true,Paint.Align.CENTER);
+        }
+        fill(c,alpha(accent,220),60,253,60+1160*enter,258);
+        c.restore();
     }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);c.drawColor(0xff060b15);
@@ -229,8 +309,11 @@ final class ArenaView extends View {
         long drawStart=System.nanoTime();long now=SystemClock.uptimeMillis();
         lowPower=governor.target()==20||intensity==0;
         float time=(now-motionStart)/1000f,age=(now-changed)/1000f;
-        int accent=mix(oldShade,shade,ease(age/.65f));atmosphere(c,time,age,accent);
-        text(c,"POWER",43,62,30,INK,true,Paint.Align.LEFT);text(c,"ARENA",139,62,30,accent,true,Paint.Align.LEFT);
+        BroadcastFrame.Cue cue=activeCue();
+        if(cue!=null)age=Math.max(0f,(SystemClock.elapsedRealtime()-cue.at)/1000f);
+        int accent=mix(oldShade,shade,ease(age/.65f));atmosphere(c,time,age,accent,cue);
+        fill(c,accent,43,30,49,66);text(c,"POWERARENA",62,59,30,INK,true,Paint.Align.LEFT);
+        if(!state.map.isEmpty())text(c,fit(BroadcastPresentation.mapName(state.map)+"  /  "+state.game.toUpperCase(Locale.ROOT),21,640),640,58,21,INK,true,Paint.Align.CENTER);
         text(c,status,1234,58,18,testing?0xffffc066:status.equals("CONNECTED")?0xff77dba8:MUTED,true,Paint.Align.RIGHT);
         line(c,0x335b7490,1,42,78,1238,78);
         if(state.scene.equals("idle")){
@@ -240,18 +323,27 @@ final class ArenaView extends View {
             text(c,testing?"AWAITING PC TEST COMMAND":demo?"DEMO MODE":"AWAITING MATCH",640,400,28,accent,true,Paint.Align.CENTER);
             text(c,testing?"Run PowerArena-Lab.bat on a configured PC":"Select to open settings",640,447,20,MUTED,false,Paint.Align.CENTER);
         }else{
-            String map=state.map.replace("de_","").replace('_',' ').toUpperCase(Locale.ROOT);
-            text(c,fit(map+"  /  "+state.game.toUpperCase(Locale.ROOT),20,700),640,111,20,MUTED,true,Paint.Align.CENTER);
+            String context=state.broadcast==null?hypeLabel:state.broadcast.context;
+            if(!context.isEmpty()){round(c,0xf01a2638,417,92,863,124,7);text(c,fit(context,18,430),640,114,18,accent,true,Paint.Align.CENTER);}
+            else text(c,"MATCH SCOREBOARD",640,114,18,MUTED,true,Paint.Align.CENTER);
             float scoreAge=(now-scoreChanged)/1000f;
             scorePanel(c,42,state.ct,oldCt,CT,"COUNTER-TERRORISTS",state.team.equals("CT"),scoreAge);
             scorePanel(c,738,state.t,oldT,T,"TERRORISTS",state.team.equals("T"),scoreAge);
             round(c,0xdd101b2a,560,185,720,310,16);stroke(alpha(accent,112),2);rect.set(560,185,720,310);c.drawRoundRect(rect,16,16,p);
-            boolean scoreOnly=ArenaState.scoreOnly(state.scene);
-            text(c,scoreOnly?"PLAYED":state.scene.startsWith("match_")?"FINAL":"ROUND",640,217,17,MUTED,true,Paint.Align.CENTER);
-            int round=scoreOnly?state.ct+state.t:testing?Math.max(1,state.round):Math.max(1,state.ct+state.t+(finished()?0:1));
-            text(c,Integer.toString(round),640,276,51,INK,true,Paint.Align.CENTER);
-            event(c,age,accent);drawTimeline(c);
-            for(int i=0;i<state.cards.length;i++)card(c,state.cards[i],i,accent,age);
+            text(c,BroadcastPresentation.roundLabel(state),640,217,17,MUTED,true,Paint.Align.CENTER);
+            int round=testing?Math.max(1,state.round):BroadcastPresentation.roundNumber(state);
+            text(c,BroadcastPresentation.roundLabel(state).equals("FINAL")?"GG":Integer.toString(round),640,276,51,INK,true,Paint.Align.CENTER);
+            drawTimeline(c);event(c,age,accent,cue);
+            if(state.broadcast!=null){
+                for(int i=0;i<state.broadcast.cards.length;i++){
+                    BroadcastFrame.Card card=state.broadcast.cards[i];
+                    card(c,card.name,card.stats,card.round,card.loadout,i,state.broadcast.cards.length,accent);
+                }
+            }else for(int i=0;i<state.cards.length;i++){
+                ArenaState.Card card=state.cards[i];
+                card(c,card.name,card.stats,card.stats==null?-1:state.ct+state.t,card.loadout,i,state.cards.length,accent);
+            }
+            hero(c,cue,age,accent);
         }
         text(c,testing?"SIMULATED TEST  •  REAL GSI DISABLED":demo?"SIMULATED DEMO  •  LEFT / RIGHT: SCENE":"LOCAL  •  MATCH ATMOSPHERE",43,686,15,MUTED,true,Paint.Align.LEFT);
         if(diagnostics){
@@ -259,7 +351,7 @@ final class ArenaView extends View {
             text(c,String.format(Locale.ROOT,"%.0f FPS / %d TARGET  %.1f ms CPU",measuredFps,governor.target(),drawAverage),
                 1099,32,13,INK,true,Paint.Align.RIGHT);
         }
-        text(c,"SELECT: SETTINGS    v0.11.0",1236,686,15,MUTED,true,Paint.Align.RIGHT);
+        text(c,"SELECT: SETTINGS    v0.13.0",1236,686,15,MUTED,true,Paint.Align.RIGHT);
         c.restore();
         float drawMs=(System.nanoTime()-drawStart)/1000000f;
         float interval=lastFrame==0?0:now-lastFrame;lastFrame=now;
@@ -312,3 +404,4 @@ final class ArenaView extends View {
         }
     }
 }
+

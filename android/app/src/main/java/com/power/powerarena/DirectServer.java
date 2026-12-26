@@ -21,6 +21,13 @@ final class DirectServer implements AutoCloseable {
     private volatile boolean closed;
     private volatile ServerSocket listener;
     private volatile String setupKey="";
+    private volatile SoundLibrary soundLibrary;
+    private volatile SoundCallback audioEvent=s->{};
+    private volatile SoundCallback previewEvent=s->{};
+    interface SoundCallback { void accept(String event); }
+    void sound(SoundLibrary library,SoundCallback audio,SoundCallback preview){
+        soundLibrary=library;audioEvent=audio;previewEvent=preview;
+    }
     volatile String status="STARTING";
     private volatile Runnable changed=()->{};
     void onChange(Runnable listener){changed=listener==null?()->{}:listener;}
@@ -85,6 +92,9 @@ final class DirectServer implements AutoCloseable {
                 if(headers.put(k,h.substring(x+1).trim())!=null){reply(out,400,null,null);return;}
             }
             if(headers.containsKey("transfer-encoding")){reply(out,400,null,null);return;}
+            if(req[1].startsWith("/setup/")&&req[1].contains("/sound")){
+                serveSound(sock,in,out,req,headers);return;
+            }
             if(req[0].equals("GET")){
                 String key=setupKey;
                 if(key.isEmpty()||!req[1].startsWith("/setup/")){reply(out,404,null,null);return;}
@@ -96,7 +106,8 @@ final class DirectServer implements AutoCloseable {
                         "<p>Download only the file for this PC. Put it in CS2's game/csgo/cfg folder, then restart CS2. Leave other GSI files untouched.</p>"+
                         "<p><a style=\"color:#83c7ff\" href=\""+key+"/primary\">Primary PC configuration</a></p>"+
                         "<p><a style=\"color:#83c7ff\" href=\""+key+"/secondary\">Secondary PC configuration</a></p>"+
-                        "<p><a style=\"color:#83c7ff\" href=\""+key+"/diagnostics\">Receiver diagnostics (sanitized)</a></p></body></html>";
+                        "<p><a style=\"color:#83c7ff\" href=\""+key+"/sound\">Sound Studio</a></p>"+
+                        "<p><a style=\"color:#83c7ff\" href=\""+key+"/diagnostics\">GSI Event Laboratory (sanitized diagnostics)</a></p></body></html>";
                     reply(out,200,"text/html; charset=utf-8",html);return;
                 }
                 if(path.length==4){
@@ -125,8 +136,58 @@ final class DirectServer implements AutoCloseable {
             if(testing){
                 if(!DirectConfig.equal(config.tokens[slot],payload.optString("token",""))){reply(out,403,null,null);return;}
                 boolean accepted=testScene.accept(payload,config);if(accepted)signal();reply(out,accepted?200:400,null,null);
-            }else {boolean accepted=engine.ingest(slot,payload);if(accepted)signal();reply(out,accepted?200:403,null,null);}
+            }else {
+                boolean accepted;
+                synchronized(engine){
+                    accepted=engine.ingest(slot,payload);
+                    if(accepted){
+                        BroadcastFrame.Cue best=null;
+                        for(BroadcastFrame.Cue cue:engine.takeCues())
+                            if(soundLibrary!=null&&!cue.sound.isEmpty()&&soundLibrary.present(cue.sound)&&
+                                (best==null||cue.priority>best.priority))best=cue;
+                        if(best!=null&&setupKey.isEmpty())audioEvent.accept(best.sound);
+                    }
+                }
+                if(accepted)signal();reply(out,accepted?200:403,null,null);
+            }
         }catch(IOException|RuntimeException ignored){}finally{active.remove(c);}
+    }
+    private void serveSound(Socket sock,InputStream in,OutputStream out,String[] req,Map<String,String> headers)throws IOException{
+        String key=setupKey;
+        String[] path=req[1].split("/",-1);
+        SoundLibrary lib=soundLibrary;
+        if(lib==null||key.isEmpty()||path.length<4||!DirectConfig.equal(key,path[2])||!path[3].equals("sound")){
+            reply(out,404,null,null);return;
+        }
+        if(req[0].equals("GET")){
+            if(path.length==4){reply(out,200,"text/html; charset=utf-8",SoundStudio.page());return;}
+            if(path.length==5&&path[4].equals("inventory")){reply(out,200,"application/json",lib.inventory());return;}
+        }
+        if(!req[0].equals("POST")||path.length<5||!"1".equals(headers.get("x-powerarena-local"))){
+            reply(out,403,null,null);return;
+        }
+        String size=headers.get("content-length");
+        if(size==null||!size.matches("[0-9]{1,8}")){reply(out,400,null,null);return;}
+        int len=Integer.parseInt(size);
+        String action=path[4];
+        int limit=action.equals("pack")?SoundLibrary.PACK_LIMIT:action.equals("upload")?SoundLibrary.FILE_LIMIT:0;
+        if(len>limit){reply(out,413,null,null);return;}
+        if("100-continue".equalsIgnoreCase(headers.get("expect"))){out.write("HTTP/1.1 100 Continue\r\n\r\n".getBytes(StandardCharsets.US_ASCII));out.flush();}
+        sock.setSoTimeout(3000);long until=System.nanoTime()+TimeUnit.SECONDS.toNanos(30);
+        byte[] body=new byte[len];
+        for(int offset=0;offset<len;){
+            if(System.nanoTime()>until)throw new IOException("deadline");
+            int n=in.read(body,offset,len-offset);if(n<0)throw new EOFException();offset+=n;
+        }
+        if(closed||!DirectConfig.equal(key,setupKey)){reply(out,403,null,null);return;}
+        try{
+            if(action.equals("pack")&&path.length==5)lib.importPack(new ByteArrayInputStream(body));
+            else if(action.equals("upload")&&path.length==7)lib.upload(path[5],path[6],body);
+            else if(action.equals("remove")&&path.length==6)lib.remove(path[5]);
+            else if(action.equals("preview")&&path.length==6&&lib.present(path[5]))previewEvent.accept(path[5]);
+            else{reply(out,400,"text/plain","Unknown audio action or missing sound");return;}
+            reply(out,200,"text/plain","OK");
+        }catch(IOException e){reply(out,400,"text/plain","Invalid audio, pack or storage error");}
     }
     private static void reply(OutputStream out,int code,String type,String body)throws IOException{
         String reason=code==200?"OK":code==400?"Bad Request":code==403?"Forbidden":code==413?"Payload Too Large":"Not Found";
@@ -150,3 +211,4 @@ final class DirectServer implements AutoCloseable {
     }
     private static int priority(String s){return s.startsWith("eth")?0:s.startsWith("wlan")?1:2;}
 }
+

@@ -6,11 +6,11 @@
 
 LAN-first, cinematic match atmosphere for Counter-Strike 2 — part of the Power ecosystem.
 
-`0.11.0` standalone native Fire TV · Java · optional legacy web receiver
+`0.13.0` standalone native Fire TV · Java · optional legacy web receiver
 
 </div>
 
-## Standalone Fire TV (0.11.0)
+## Standalone Fire TV (0.13.0)
 
 PowerArena turns a spare TV into a dedicated ambient match display: a large score, animated CT/T atmospheres, buy phase, round and match results, halftime, completed-round player cards, and MVP spotlights when an incremental MVP can be established. It is deliberately **not a tactical companion**.
 
@@ -22,7 +22,7 @@ CS2 primary PC   ── authenticated GSI ──┐
 CS2 secondary PC ── authenticated GSI ──┘    receiver + native display
 ```
 
-1. Download the signed 0.11.0 APK from [Releases](https://github.com/The-Power-0/PowerArena/releases) and sideload with `adb install -r PowerArena-v0.11.0.apk`.
+1. Download the signed 0.13.0 APK from [Releases](https://github.com/The-Power-0/PowerArena/releases) and sideload with `adb install -r PowerArena-v0.13.0.apk`.
 2. Open PowerArena. Enter each player's 17-digit SteamID64 and name. Primary drives the match. Enable the secondary card only if both players always play on the same team in the same match. Select **Save / config links**.
 3. On each gaming PC, open the temporary setup URL displayed on the TV in a browser. Download the corresponding primary or secondary configuration. Copy `gamestate_integration_powerarena.cfg` to CS2's `game\csgo\cfg\` folder (Steam → CS2 → Properties → Installed Files → Browse). Leave all other GSI files alone.
 4. Select **Start arena**. Restart CS2 on both PCs. Test in a private match. Keep the app open; it listens only in the foreground. Press Select to open settings and see feed status or try Demo. Low-power mode targets 20 FPS.
@@ -219,3 +219,16 @@ The public CI workflow builds a temporary debug APK for verification, **not** an
 gh workflow run android-release.yml --repo The-Power-0/PowerArena --ref main
 ```
 Keep the private signing backup safe to enable future in-place updates. Do not install the debug APK if you intend to update it with the official signed version without uninstalling first.
+
+
+## Sound Studio (0.12.0)
+
+Open **Settings** on Fire TV, visit its temporary setup URL on either PC, then choose **Sound Studio**. Upload audio you have permission to use (MP3/WAV/OGG/FLAC/M4A), or open the standalone [SoundPack Generator](tools/PowerArena-SoundPack.html) locally in your browser to create a `.powerpack`. The pack contains only files you select, mapped to named events; it never scans or extracts game archives. The app includes no audio assets.
+
+Preview on the TV, replace/remove individual clips, and enable/disable automatic playback from the TV settings. MVP anthems follow the configured primary and secondary Steam accounts only when GSI verifies a new MVP. A single priority-aware player limits each clip to 15 seconds. Unsupported/unverifiable match events remain silent. The setup link is temporary, HTTP-only for trusted LAN use; do not forward port 8787. File limits: 8 MiB per clip and 32 MiB per pack.
+
+## Broadcast Match Engine (0.13.0)
+
+PowerArena now separates GSI ingress, authenticated public match state, completed-round player cards, production cues and rendering. Confirmed events control the lower-third graphics and the existing Sound Studio. The scoreboard remembers verified history during missing player views and labels last-verified personal statistics by completed round. It suppresses out-of-order rollbacks and historical celebration replay.
+
+Open the existing temporary TV Settings URL and select **GSI Event Laboratory** for the sanitized receiver report. See [the production engine research, reliability matrix and architecture](docs/BROADCAST_ENGINE.md). Actual Fire TV and two-PC live matchmaking validation are still required.
