@@ -1,17 +1,15 @@
-<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PowerArena SoundPack Generator</title>
-<style>
-*{box-sizing:border-box}body{background:#10141d;color:#e9edf6;font:16px system-ui,sans-serif;margin:0}main{max-width:880px;margin:auto;padding:36px 20px}h1{font-size:32px;margin:0}h2{font-size:19px;margin:0 0 14px}p{color:#adbacd;line-height:1.5}section{background:#19212e;border:1px solid #303b4e;border-radius:16px;padding:22px;margin-top:20px}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid #303b4e;padding:12px 0}.row label{flex:1;min-width:180px;font-weight:600}.row input{max-width:100%;color:#b8c3d4}.logo{background:#c23845;color:white;border-radius:12px;padding:12px;font-size:23px;font-weight:900}header{display:flex;gap:14px;align-items:center}button{background:#c23845;color:white;border:1px solid #e24c59;border-radius:9px;padding:12px 18px;font:inherit;cursor:pointer}button:disabled{opacity:.5}#status{color:#ffcb8e;min-height:24px}.muted{font-size:13px;color:#aebbd0}a{color:#a4cfff}
-</style></head><body><main><header><div class="logo">PA</div><div><h1>SoundPack Generator</h1><p style="margin:4px 0">PowerArena · Local audio toolkit</p></div></header>
-<p>Select audio you are authorized to copy for each event. The generator operates offline and does not send or download any files. Empty slots are skipped.</p>
-<section><h2>Event mapping</h2><div id="slots"></div><p class="muted">MP3, WAV, OGG, FLAC or M4A. Maximum 8 MiB per file, 32 MiB total including archive overhead. Playback is limited to 15 seconds on TV.</p></section>
-<section><label><input id="rights" type="checkbox"> I have permission to use and copy the selected files.</label><p><button id="build">Generate .powerpack</button></p><p id="status" role="status"></p></section>
-<p>Next: open PowerArena Settings on the Fire TV, visit the setup URL on this PC, choose Sound Studio, then import the downloaded pack. No game archives or assets are included.</p></main>
-<script>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PowerArena SoundPack v2</title><style>
+*{box-sizing:border-box}body{margin:0;background:#10141d;color:#e9edf6;font:16px system-ui}main{max-width:850px;margin:auto;padding:36px 20px}header{display:flex;align-items:center;gap:14px}h1{margin:0;font-size:32px}h2{font-size:19px}p{color:#adbacd;line-height:1.5}section{background:#19212e;border:1px solid #303b4e;border-radius:16px;padding:22px;margin-top:20px}.logo{background:#c23845;color:white;border-radius:12px;padding:14px;font-size:23px;font-weight:900}button{background:#c23845;color:white;border:1px solid #e24c59;border-radius:9px;padding:12px 18px;font:inherit;cursor:pointer}button:disabled{opacity:.5}#status{color:#ffcb8e;min-height:24px}label{display:block;margin:12px 0}.metric{font-size:24px;font-weight:700;color:white}#counts{white-space:pre-wrap}input[type=file]{max-width:100%}
+</style></head><body><main><header><div class="logo">PA</div><div><h1>SoundPack v2</h1><p>PowerArena · Local folder compiler</p></div></header>
+<section><h2>Choose your organized sound library</h2><p>Select the entire PowerArena-Sound-Studio-v2 folder containing manifest.json, events, voices and pending. The generator validates each file and creates a local .powerpack. Nothing is uploaded automatically.</p>
+<input id="folder" type="file" webkitdirectory multiple><p id="counts"></p></section>
+<section><h2>Build SoundPack</h2><label><input type="checkbox" id="normalize" checked> Analyze loudness and store per-clip gain for consistent playback (audio files remain unchanged)</label><label><input type="checkbox" id="rights"> I have permission to copy and use the selected audio.</label><button id="build">Generate .powerpack</button><p id="status" role="status" aria-live="polite"></p></section>
+<p>Open PowerArena Settings on Fire TV, visit the temporary setup URL on this PC, choose Sound Studio and import your downloaded v2 pack. v1 packs are not supported by this release. Max 512 clips, 8 MiB per clip, 128 MiB total.</p></main><script>
 'use strict';
-const labels={round_start:'Round start / freeze time',ct_win:'Counter-Terrorists win',t_win:'Terrorists win',bomb_planted:'Bomb planted',bomb_defused:'Bomb defused',bomb_exploded:'Bomb exploded',match_win:'Match victory',match_loss:'Match defeat',match_draw:'Match draw',mvp_primary:'Primary player MVP',mvp_secondary:'Secondary player MVP'};
-const limit=8*1024*1024, packLimit=32*1024*1024;
+const limit=8*1024*1024,packLimit=128*1024*1024,manifestLimit=512*1024,maxClips=512;
+const activeEvents=new Set("round_start ct_win t_win bomb_planted bomb_defused bomb_exploded round_draw round_result_win round_result_loss last_round_half side_switch_ct side_switch_t match_final match_win match_loss match_draw player_milestone mvp_primary mvp_secondary map_intro intermission".split(" "));
+const pendingEvents=new Set("match_found match_accepted rank_reveal countdown_tick countdown_finished".split(" "));
 function ascii(b,offset,s){return [...s].every((c,i)=>b[offset+i]===c.charCodeAt(0));}
 function validAudio(b,ext){return b.length>=12&&({wav:ascii(b,0,'RIFF')&&ascii(b,8,'WAVE'),ogg:ascii(b,0,'OggS'),flac:ascii(b,0,'fLaC'),m4a:ascii(b,4,'ftyp'),mp3:ascii(b,0,'ID3')||(b[0]===255&&(b[1]&224)===224)})[ext]===true;}
 const crcTable=Array.from({length:256},(_,i)=>{let n=i;for(let j=0;j<8;j++)n=n&1?0xedb88320^(n>>>1):n>>>1;return n>>>0;});
@@ -26,23 +24,54 @@ function zip(entries){
   parts.push(local,data);central.push(c);offset+=local.length+data.length;centralSize+=c.length;
  }
  const end=new Uint8Array(22), e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,entries.length,true);e.setUint16(10,entries.length,true);e.setUint32(12,centralSize,true);e.setUint32(16,offset,true);
- const result=new Blob([...parts,...central,end],{type:'application/zip'});if(result.size>packLimit)throw Error('Pack is larger than 32 MiB. Remove or shorten some audio.');return result;
+ const result=new Blob([...parts,...central,end],{type:'application/zip'});if(result.size>packLimit)throw Error('Pack is larger than 128 MiB. Remove or shorten some audio.');return result;
 }
-async function createPack(files){
- const entries=[['format.txt',new TextEncoder().encode('PowerArena SoundPack v1')]];let total=0;
- for(const [slot,file] of Object.entries(files)){
-  if(!Object.prototype.hasOwnProperty.call(labels,slot))throw Error('Unknown event');
-  const ext=file.name.split('.').pop().toLowerCase();
-  if(file.size>limit)throw Error(labels[slot]+' exceeds 8 MiB.');
-  total+=file.size;if(total>packLimit)throw Error('Pack exceeds 32 MiB.');
-  const b=new Uint8Array(await file.arrayBuffer());if(!validAudio(b,ext))throw Error(labels[slot]+': unsupported or invalid audio.');
-  entries.push([slot+'.'+ext,b]);
+function validClip(c){
+ if(!c||typeof c.path!=="string"||!/^([a-z0-9_./-]{1,220})$/.test(c.path)||c.path.includes("..")||!Number.isInteger(c.bytes)||c.bytes<12||c.bytes>limit||!(/^[0-9a-f]{64}$/).test(c.sha256||""))return false;
+ const name=c.path.split("/").pop(),ext=name.split(".").pop(),stem=name.slice(0,-ext.length-1);
+ if(!["wav","mp3","ogg","flac","m4a"].includes(ext))return false;
+ if(c.category==="voices")return c.event==="round_start"&&["ct","t"].includes(c.team)&&/^[a-z0-9_]{1,64}$/.test(c.agent||"")&&/^round_start_[0-9]{2,4}$/.test(stem)&&c.path===`voices/round_start/${c.team}/${c.agent}/${name}`;
+ const valid=c.category==="events"?activeEvents:c.category==="pending"?pendingEvents:null;
+ return !!valid&&valid.has(c.event)&&!c.team&&!c.agent&&(stem===c.event||new RegExp("^"+c.event+"_[0-9]{2,4}$").test(stem))&&c.path===`${c.category}/${c.event}/${name}`;
+}
+async function hash(bytes){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");}
+async function createPack(files,analyze=null,progress=()=>{}){
+ const mf=files["manifest.json"];if(!mf||mf.size>manifestLimit)throw Error("Choose the organized v2 folder with manifest.json");
+ const manifest=JSON.parse((await mf.text()).replace(/^﻿/,""));
+ if(manifest.format!=="PowerArena Sound Studio"||manifest.schema_version!==2||!Array.isArray(manifest.clips)||!manifest.clips.length||manifest.clips.length>maxClips||manifest.total_clips!==manifest.clips.length)throw Error("Invalid v2 manifest");
+ const entries=[],seen=new Set();let total=0,ct=0,t=0,pending=0,normalized=0;
+ for(const c of manifest.clips){
+  if(!validClip(c)||seen.has(c.path))throw Error("Invalid or duplicate manifest entry: "+(c&&c.path));
+  seen.add(c.path);const f=files[c.path];if(!f||f.size!==c.bytes)throw Error("Missing or changed audio: "+c.path);
+  total+=f.size;if(total>packLimit)throw Error("Pack exceeds 128 MiB");
+  const b=new Uint8Array(await f.arrayBuffer()),ext=c.path.split(".").pop();
+  if(!validAudio(b,ext)||await hash(b)!==c.sha256)throw Error("Audio format or SHA-256 mismatch: "+c.path);
+  if(analyze){try{const gain=await analyze(b);if(Number.isFinite(gain)){c.gain=Math.max(.25,Math.min(2,gain));normalized++;}}catch(e){c.gain=1;}}
+  if(c.category==="voices"){if(c.team==="ct")ct++;else t++;}if(c.category==="pending")pending++;
+  entries.push([c.path,b]);progress(entries.length,manifest.clips.length,c.path);
  }
- if(entries.length===1)throw Error('Select at least one audio file.');return zip(entries);
+ for(const p of Object.keys(files))if(/\.(wav|mp3|ogg|flac|m4a)$/i.test(p)&&!seen.has(p))throw Error("Unlisted audio file: "+p);
+ const manifestBytes=new TextEncoder().encode(JSON.stringify(manifest));if(manifestBytes.length>manifestLimit)throw Error("Manifest too large");
+ return {blob:zip([["manifest.json",manifestBytes],...entries]),ct,t,pending,normalized,total:entries.length};
 }
-if(typeof document!=='undefined'){
- const inputs={};for(const [slot,label] of Object.entries(labels)){const row=document.createElement('div');row.className='row';const title=document.createElement('label');title.htmlFor=slot;title.textContent=label;const f=document.createElement('input');f.id=slot;f.type='file';f.accept='.mp3,.wav,.ogg,.flac,.m4a';inputs[slot]=f;row.append(title,f);document.querySelector('#slots').append(row);}
- const button=document.querySelector('#build'),status=document.querySelector('#status');
- button.onclick=async()=>{button.disabled=true;try{if(!document.querySelector('#rights').checked)throw Error('Confirm permission first.');status.textContent='Building pack…';const selected={};for(const [slot,input] of Object.entries(inputs))if(input.files[0])selected[slot]=input.files[0];const blob=await createPack(selected);const url=URL.createObjectURL(blob), a=document.createElement('a');a.href=url;a.download='PowerArena.powerpack';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);status.textContent='Pack generated: '+(blob.size/1024/1024).toFixed(2)+' MiB';}catch(e){status.textContent=e.message;}finally{button.disabled=false;}};
+if(typeof document!=="undefined"){
+ const folder=document.querySelector("#folder"),status=document.querySelector("#status"),button=document.querySelector("#build"),counts=document.querySelector("#counts");
+ function selected(){const result=Object.create(null);for(const f of folder.files){const path=f.webkitRelativePath.split("/").slice(1).join("/");if(result[path])throw Error("Duplicate selected file");result[path]=f;}return result;}
+ folder.onchange=()=>{counts.textContent=folder.files.length+" files selected";};
+ button.onclick=async()=>{button.disabled=true;let context=null;try{
+  if(!document.querySelector("#rights").checked)throw Error("Confirm permission first.");
+  const files=selected();let analyze=null;
+  if(document.querySelector("#normalize").checked){
+   const Audio=window.AudioContext||window.webkitAudioContext;if(Audio){context=new Audio();analyze=async b=>{
+    const a=await context.decodeAudioData(b.slice().buffer);let sum=0,n=0,peak=0;
+    for(let ch=0;ch<a.numberOfChannels;ch++){const data=a.getChannelData(ch);for(let i=0;i<data.length;i++){const v=Math.abs(data[i]);peak=Math.max(peak,v);if(v>.008){sum+=v*v;n++;}}}
+    if(!n||!peak)return 1;return Math.min(2,.13/Math.sqrt(sum/n),.9/peak);
+   };}
+  }
+  const pack=await createPack(files,analyze,(n,total,path)=>status.textContent="Validating "+n+"/"+total+" · "+path);
+  const url=URL.createObjectURL(pack.blob),a=document.createElement("a");a.href=url;a.download="PowerArena-Sound-Studio-v2.powerpack";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  counts.textContent=pack.total+" clips · "+pack.ct+" CT voices · "+pack.t+" T voices · "+pack.pending+" pending";
+  status.textContent="Pack created ("+(pack.blob.size/1048576).toFixed(1)+" MiB). Loudness analyzed: "+pack.normalized+"/"+pack.total+".";
+ }catch(e){status.textContent=e.message;}finally{if(context)await context.close().catch(()=>{});button.disabled=false;}};
 }
 </script></body></html>

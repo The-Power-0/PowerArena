@@ -1,51 +1,40 @@
 package com.power.powerarena;
 
-/** Served only through the short-lived setup capability URL. */
+/** Private local setup page. No audio is downloaded or bundled. */
 final class SoundStudio {
-    static String page(){
-        return """
+    static String page(){return """
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PowerArena Sound Studio</title><style>
-*{box-sizing:border-box}body{margin:0;background:#10141d;color:#e9edf6;font:16px system-ui,sans-serif}
-main{max-width:950px;margin:auto;padding:36px 22px}header{display:flex;align-items:center;gap:14px}
-.logo{background:#d53b46;color:white;border-radius:12px;padding:12px;font-weight:900;font-size:23px}
-h1{margin:0;font-size:32px}h2{font-size:18px;margin:0 0 14px}p{color:#acb7c9;line-height:1.5}
-section{margin-top:24px;background:#19212e;border:1px solid #303b4e;border-radius:16px;padding:22px}
-.row{display:flex;align-items:center;gap:10px;padding:13px 0;border-top:1px solid #303b4e;flex-wrap:wrap}
-.row strong{flex:1;min-width:170px}.state{color:#a4b1c5;font-size:13px;min-width:90px}
-button,.choose{font:inherit;background:#29364b;border:1px solid #43536c;border-radius:8px;color:white;padding:9px 13px;cursor:pointer}
-button:hover,button:focus-visible,.choose:hover{background:#394c68}button:disabled{opacity:.4;cursor:default}.accent{background:#c23845;border-color:#d94d59}
-#status{min-height:24px;color:#ffcb8e}a{color:#a4cfff}input[type=file]{max-width:100%;color:#b8c3d4}label{display:block}
-@media(max-width:560px){main{padding:20px 12px}section{padding:16px}h1{font-size:24px}}
-</style></head><body><main><header><div class="logo">PA</div><div><h1>Sound Studio</h1><p style="margin:3px 0">PowerArena · Private Fire TV library</p></div></header>
-<p>Upload your own audio and map it to verified match events. Audio stays on this Fire TV; no sounds are bundled.</p>
-<label><input type="checkbox" id="rights"> I have permission to use and copy the audio I upload.</label>
-<section><h2>Import a sound pack</h2><p>Choose a .powerpack generated with the companion utility. Existing slots named in the pack will be replaced.</p>
-<input type="file" id="pack" accept=".powerpack,.zip"><button class="accent" id="import">Import pack</button></section>
-<section><h2>Match event audio</h2><div id="events"></div></section>
-<section><h2>Personal MVP anthems</h2><p>Primary and secondary correspond to the paired Steam accounts. Playback requires a verified MVP increase.</p><div id="mvps"></div></section>
-<p id="status" role="status" aria-live="polite"></p><p>Close this page and start Arena on your TV when finished. Do not share the setup URL or expose port 8787 to the internet.</p>
+<title>PowerArena Sound Studio v2</title><style>
+*{box-sizing:border-box}body{margin:0;background:#10141d;color:#e9edf6;font:16px system-ui}main{max-width:1000px;margin:auto;padding:32px 18px}header{display:flex;align-items:center;gap:14px}h1{margin:0;font-size:32px}h2{font-size:19px;margin:0 0 12px}p{color:#acb7c9;line-height:1.5}.logo{background:#c23845;color:white;border-radius:12px;padding:14px;font-size:24px;font-weight:900}section{margin-top:22px;background:#19212e;border:1px solid #303b4e;border-radius:16px;padding:20px}.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid #303b4e;padding:9px 0}.row strong{flex:1;min-width:200px;font-size:14px;overflow-wrap:anywhere}button,select,input{font:inherit}button,select{background:#29364b;border:1px solid #43536c;border-radius:8px;color:white;padding:8px 12px}button{cursor:pointer}button:disabled{opacity:.45}.accent{background:#c23845}label{display:block;margin:12px 0}input[type=range]{width:180px;vertical-align:middle;accent-color:#e3505e}input[type=search]{width:100%;background:#10141d;border:1px solid #43536c;border-radius:8px;padding:10px;color:#fff}#status{min-height:24px;color:#ffcb8e}#list{max-height:440px;overflow:auto}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px}.metric{padding:12px;background:#101827;border-radius:8px;color:#b7c5dc}.metric b{display:block;color:white;font-size:25px}small{color:#a7b4c7}
+</style></head><body><main><header><div class="logo">PA</div><div><h1>Sound Studio v2</h1><p>PowerArena · private sound library</p></div></header>
+<section><h2>SoundPack library</h2><div class="metrics" id="metrics"></div><p>Import the v2 pack built from your organized folder. Import replaces the entire v2 library after validation. Your media stays on this Fire TV.</p>
+<label><input id="rights" type="checkbox"> I have permission to copy and use this audio.</label>
+<input id="pack" type="file" accept=".powerpack,.zip"><button class="accent" id="import">Import v2 pack</button> <button id="clear">Clear library</button></section>
+<section><h2>Arena audio levels</h2><div id="levels"></div><label>CT preferred agent <select id="ctAgent"></select></label><label>T preferred agent <select id="tAgent"></select></label><button id="save">Save audio settings</button><p><small>All agents rotate without immediate repeats. MVP and match-final cues preempt lower-priority audio. Pending clips can be previewed but cannot trigger automatically.</small></p></section>
+<section><h2>Preview library</h2><label>Show <select id="category"><option value="">All clips</option><option value="events">Events / MVP</option><option value="ct">CT voices</option><option value="t">T voices</option><option value="pending">Pending cues</option></select></label><input id="search" type="search" placeholder="Search event, agent or filename"><div id="list"></div></section>
+<p id="status" role="status" aria-live="polite"></p><p>Return to Arena mode on the TV after setup. Keep the temporary setup URL private.</p></main>
 <script>
 'use strict';
-const events={round_start:'Round start / freeze time',ct_win:'Counter-Terrorists win',t_win:'Terrorists win',bomb_planted:'Bomb planted',bomb_defused:'Bomb defused',bomb_exploded:'Bomb exploded',match_win:'Match victory',match_loss:'Match defeat',match_draw:'Match draw',mvp_primary:'Primary player anthem',mvp_secondary:'Secondary player anthem'};
-const base=location.pathname+'/';
-const status=document.querySelector('#status');let busy=false;
-async function request(path,body){const options=body===undefined?{}:{method:'POST',headers:{'X-PowerArena-Local':'1'},body};const res=await fetch(base+path,options);if(!res.ok)throw Error((await res.text())||('Request failed: '+res.status));return res;}
-async function refresh(){const state=await (await request('inventory')).json();for(const [id,label] of Object.entries(events)){
- const row=document.createElement('div');row.className='row';const title=document.createElement('strong');title.textContent=label;
- const badge=document.createElement('span');badge.className='state';badge.textContent=state[id]?'Installed':'Not set';
- const input=document.createElement('input');input.type='file';input.accept='.mp3,.wav,.ogg,.flac,.m4a';input.hidden=true;
- const add=document.createElement('button');add.textContent=state[id]?'Replace':'Upload';add.onclick=()=>input.click();
- input.onchange=()=>{const file=input.files[0];if(file)act(async()=>{requireRights();const ext=file.name.split('.').pop().toLowerCase();await request('upload/'+id+'/'+ext,file);},'Audio saved');};
- const preview=document.createElement('button');preview.textContent='Preview on TV';preview.disabled=!state[id];preview.onclick=()=>act(()=>request('preview/'+id,''),'Preview started');
- const remove=document.createElement('button');remove.textContent='Remove';remove.disabled=!state[id];remove.onclick=()=>{if(confirm('Remove this audio from the TV?'))act(()=>request('remove/'+id,''),'Audio removed');};
- row.append(title,badge,input,add,preview,remove);document.querySelector(id.startsWith('mvp_')?'#mvps':'#events').append(row);
- }}
-function requireRights(){if(!document.querySelector('#rights').checked)throw Error('Confirm that you have permission to use the audio first.');}
-async function act(fn,success){if(busy)return;busy=true;status.textContent='Working…';try{await fn();document.querySelector('#events').replaceChildren();document.querySelector('#mvps').replaceChildren();await refresh();status.textContent=success;}catch(e){status.textContent=e.message;}finally{busy=false;}}
-document.querySelector('#import').onclick=()=>act(async()=>{requireRights();const f=document.querySelector('#pack').files[0];if(!f)throw Error('Choose a sound pack first.');await request('pack',f);},'Sound pack imported');
-refresh().catch(e=>status.textContent=e.message);
-</script></main></body></html>
-""";
-    }
+const $=id=>document.getElementById(id),base=location.pathname+'/',status=$('status');let clips=[],busy=false;
+async function req(path,body){const opt=body===undefined?{}:{method:'POST',headers:{'X-PowerArena-Local':'1'},body};const r=await fetch(base+path,opt);if(!r.ok)throw Error((await r.text())||'Request failed: '+r.status);return r;}
+function agentOptions(id,team,selected){const el=$(id);el.replaceChildren(new Option('All agents', ''));for(const a of [...new Set(clips.filter(c=>c.team===team).map(c=>c.agent))].sort())el.append(new Option(a,a));el.value=selected||'';}
+function render(){
+ const category=$('category').value,q=$('search').value.toLowerCase();$('list').replaceChildren();
+ for(const c of clips){if(category&&category!==c.category&&category!==c.team)continue;if(q&&!c.path.toLowerCase().includes(q))continue;
+ const row=document.createElement('div');row.className='row';const title=document.createElement('strong');title.textContent=c.path;const b=document.createElement('button');b.textContent='Preview on TV';b.onclick=()=>act(()=>req('preview/'+c.id,''),'Preview requested',false);row.append(title,b);$('list').append(row);}
+ if(!$('list').children.length)$('list').textContent='No matching clips';
+}
+async function refresh(){
+ const state=await (await req('inventory')).json();if(state.schema_version!==2)throw Error('Sound Studio v2 required');clips=state.clips;
+ $('metrics').replaceChildren();for(const [name,count] of [['Total',clips.length],['CT voices',clips.filter(c=>c.team==='ct').length],['T voices',clips.filter(c=>c.team==='t').length],['Pending',clips.filter(c=>c.category==='pending').length]]){const m=document.createElement('div');m.className='metric';const b=document.createElement('b');b.textContent=count;m.append(b,name);$('metrics').append(m);}
+ $('levels').replaceChildren();for(const [key,label] of [['announcer','Announcer / event cues'],['voice','Agent voices'],['music','MVP music']]){const l=document.createElement('label'),x=document.createElement('input'),v=document.createElement('span');x.id=key;x.type='range';x.min='0';x.max='100';x.value=state.settings[key];v.textContent=x.value+'%';x.oninput=()=>v.textContent=x.value+'%';l.append(label+' ',x,' ',v);$('levels').append(l);}
+ agentOptions('ctAgent','ct',state.settings.ctAgent);agentOptions('tAgent','t',state.settings.tAgent);render();
+}
+async function act(fn,message,update=true){if(busy)return;busy=true;status.textContent='Working…';try{await fn();if(update)await refresh();status.textContent=message;}catch(e){status.textContent=e.message;}finally{busy=false;}}
+$('import').onclick=()=>act(async()=>{if(!$('rights').checked)throw Error('Confirm permission first');const f=$('pack').files[0];if(!f)throw Error('Select a v2 soundpack');if(f.size>128*1024*1024)throw Error('Pack exceeds 128 MiB');await req('pack',f);},'V2 soundpack installed');
+$('clear').onclick=()=>{if(confirm('Remove the entire v2 sound library from this TV?'))act(()=>req('clear',''),'Library cleared');};
+$('save').onclick=()=>act(()=>req('settings',JSON.stringify({announcer:+$('announcer').value,voice:+$('voice').value,music:+$('music').value,ctAgent:$('ctAgent').value,tAgent:$('tAgent').value})),'Audio settings saved');
+$('category').onchange=render;$('search').oninput=render;refresh().catch(e=>status.textContent=e.message);
+</script></body></html>
+""";}
 }
