@@ -44,11 +44,11 @@ jobs:
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$apk"
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk" | tee badging.txt
           grep -F "package: name='com.power.powerarena'" badging.txt
-          grep -F "versionName='0.12.0'" badging.txt
+          grep -F "versionName='0.13.0'" badging.txt
           grep -F "sdkVersion:'23'" badging.txt
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml | grep -F 'android.intent.category.LEANBACK_LAUNCHER'
           mkdir -p dist
-          cp "$apk" dist/PowerArena-v0.12.0-CI-debug.apk
+          cp "$apk" dist/PowerArena-v0.13.0-CI-debug.apk
       - uses: actions/upload-artifact@v4
         with:
           name: PowerArena-CI-debug-only

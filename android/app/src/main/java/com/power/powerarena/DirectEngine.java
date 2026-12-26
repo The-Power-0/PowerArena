@@ -14,6 +14,11 @@ final class DirectEngine {
     private final long[] received={-1,-1}, stamps={-1,-1};
     private Frame lastPublic;
     private final MatchTimeline timeline=new MatchTimeline();
+    private final MatchDirector director;
+    private final long[] acceptedPackets={0,0},ownPackets={0,0},boundaryPackets={0,0},scoreOnlyPackets={0,0};
+    private long regressedPackets;
+    private final long[] intervalSum={0,0},intervalCount={0,0},maxInterval={0,0};
+    private final long[] resetCandidateAt={-1,-1};
     private final Frame[] loadoutKey=new Frame[2];
     private final Loadout[] loadouts=new Loadout[2];
     private long lastPublicAt=-1;
@@ -28,7 +33,7 @@ final class DirectEngine {
     private int mvpSlot=-1;
     synchronized int mvpSlot(){return mvpSlot;}
     private String previous="";
-    DirectEngine(DirectConfig config,Clock clock){this.config=config;this.clock=clock;}
+    DirectEngine(DirectConfig config,Clock clock){this.config=config;this.clock=clock;director=new MatchDirector(config);}
     private static JSONObject obj(JSONObject o,String k){JSONObject v=o.optJSONObject(k);return v==null?new JSONObject():v;}
     private static String str(JSONObject o,String k){Object v=o.opt(k);return v instanceof String?(String)v:"";}
     private static long number(JSONObject o,String k,long min,long max){
@@ -49,11 +54,11 @@ final class DirectEngine {
         boolean done(){return !scoreOnly()&&(phase.equals("gameover")||one(phase,"live","intermission")&&roundPhase.equals("over"));}
         boolean sameMatch(Frame b){return b!=null&&map.equals(b.map)&&mode.equals(b.mode);}
         boolean sameScore(Frame b){return sameMatch(b)&&ct==b.ct&&t==b.t&&team.equals(b.team);}
-        boolean statsBoundary(){return !scoreOnly()&&(done()||phase.equals("live")&&roundPhase.equals("freezetime")&&total()>0);}
+        boolean statsBoundary(){return !scoreOnly()&&(done()||phase.equals("live")&&roundPhase.equals("freezetime"));}
     }
     private static boolean mapName(String map){return map.matches("[a-zA-Z0-9_]{1,48}");}
     private static boolean mapMode(String mode){return one(mode,"competitive","premier","casual","scrimcomp2v2","wingman");}
-    private static boolean publicPhase(String phase){return one(phase,"live","intermission","gameover","warmup");}
+    private static boolean publicPhase(String phase){return one(phase,"live","intermission","gameover","warmup","halftime");}
     private static boolean explicitMenu(JSONObject raw){return str(obj(raw,"player"),"activity").equals("menu");}
     private static Frame neutral(Frame f){return new Frame(f.map,f.mode,f.phase,"","","","",f.round,f.ct,f.t,null);}
     private Frame project(JSONObject raw,String id,boolean primary){
@@ -71,18 +76,18 @@ final class DirectEngine {
             if(!m.has("phase")){phase=lastPublic.phase;partialMetadata=true;}
         }
         if(!mapMode(mode)||!publicPhase(phase))return null;
+        if(phase.equals("halftime"))phase="intermission";
         if(!own||partialMetadata||phase.equals("live")&&!one(rp,"freezetime","live","over")){
             // Public scoreboard is independent of player identity/activity/round phase.
             // Only the token- and provider-authenticated primary supplies display data.
             // Deliberately do not use player data or round/bomb fields here.
-            if(phase.equals("warmup"))return null;
             return new Frame(map,mode,phase,"","","","",rn<0?Math.min(250,ct+t):rn,ct,t,null);
         }
         String winner=rp.equals("over")?str(r,"win_team"):"";
         // Freeze time occurs before gameplay resumes and is a second opportunity to
         // sample the previous completed round from each authenticated own player.
         boolean boundary=phase.equals("gameover")||one(phase,"live","intermission")&&rp.equals("over")||
-            phase.equals("live")&&rp.equals("freezetime")&&ct+t>0;
+            phase.equals("live")&&rp.equals("freezetime");
         int[] stats=boundary?readStats(p):null;
         // Only globally announced round milestones, never the separate bomb object, site, carrier or timer.
         String bomb=str(r,"bomb");
@@ -142,13 +147,20 @@ final class DirectEngine {
         lastDiagnostic[slot]=entry;repeated[slot]=1;lastDiagnosticAt[slot]=clock.now();
     }
     synchronized String diagnosticReport(){
-        long now=clock.now();StringBuilder b=new StringBuilder("PowerArena 0.12.0 — receiver diagnostics\nNo raw payloads or credentials.\n");
+        long now=clock.now();StringBuilder b=new StringBuilder("PowerArena 0.13.0 — receiver diagnostics\nNo raw payloads or credentials.\n");
         for(int i=0;i<2;i++)b.append(i==0?"Primary":"Secondary").append(": ").append(lastReason[i])
             .append(" | last accepted packet ").append(received[i]<0?"none":Math.max(0,now-received[i])+" ms ago").append("\n").append(lastShape[i]).append("\n");
         b.append("Verified boundary samples: primary=").append(completed[0]!=null?"available":"waiting").append(", secondary=").append(completed[1]!=null?"available":"waiting").append("\n");
         b.append("Last public score age: ").append(lastPublicAt<0?"none":Math.max(0,now-lastPublicAt)+" ms").append("\nRecent packet classifications:\n");
         for(String line:diagnostics)b.append(line).append("\n");
         for(int i=0;i<2;i++)if(!lastDiagnostic[i].isEmpty())b.append(lastDiagnostic[i]).append(" (x").append(repeated[i]).append(", ").append(Math.max(0,now-lastDiagnosticAt[i])).append(" ms ago)\n");
+        b.append("\nEvent Laboratory (counts only):\n");
+        for(int i=0;i<2;i++)b.append(i==0?"Primary":"Secondary").append(" accepted=").append(acceptedPackets[i])
+            .append(" own=").append(ownPackets[i]).append(" score-only=").append(scoreOnlyPackets[i])
+            .append(" boundary samples=").append(boundaryPackets[i])
+            .append(" avg gap ms=").append(intervalCount[i]==0?0:intervalSum[i]/intervalCount[i])
+            .append(" max gap ms=").append(maxInterval[i]).append("\n");
+        b.append("Ignored score regressions: ").append(regressedPackets).append("\n").append(director.report());
         return b.toString();
     }
     synchronized boolean ingest(int slot,JSONObject raw){
@@ -161,12 +173,38 @@ final class DirectEngine {
         if(stamp<stamps[slot]){note(slot,raw,"out of order");return false;}
         Frame old=fresh(slot,now)?frames[slot]:null;
         Frame f=project(raw,config.ids[slot],slot==0);
+        // A late full packet may arrive in the same provider timestamp second. Do not let
+        // a nonzero score rollback rebuild the match or replay production cues.
+        Frame anchor=slot==0?lastPublic:old;
+        if(f!=null&&anchor!=null&&f.sameMatch(anchor)&&anchor.phase.equals("gameover")&&
+            !f.phase.equals("gameover")&&!f.phase.equals("warmup")&&f.total()>0){
+            regressedPackets++;note(slot,raw,"terminal phase regression ignored");return false;
+        }
+        if(f!=null&&anchor!=null&&f.sameMatch(anchor)&&f.total()<anchor.total()&&
+            !f.phase.equals("warmup")&&!anchor.phase.equals("gameover")){
+            // Same-map restart without a warmup may be real, but one zero-score
+            // heartbeat is insufficient. Require two distinct own freeze samples.
+            boolean candidate=f.total()==0&&!f.scoreOnly()&&f.roundPhase.equals("freezetime")&&f.round==0;
+            long first=resetCandidateAt[slot];
+            if(!candidate||first<0||now-first<250||now-first>5000){
+                if(candidate&&(first<0||now-first>5000))resetCandidateAt[slot]=now;
+                else if(!candidate)resetCandidateAt[slot]=-1;
+                regressedPackets++;note(slot,raw,"score regression ignored");return false;
+            }
+        }
+        resetCandidateAt[slot]=-1;
+        if(received[slot]>=0&&now>=received[slot]){
+            long delta=now-received[slot];intervalSum[slot]+=delta;intervalCount[slot]++;
+            maxInterval[slot]=Math.max(maxInterval[slot],delta);
+        }
+        acceptedPackets[slot]++;
+        if(f!=null){if(f.scoreOnly())scoreOnlyPackets[slot]++;else ownPackets[slot]++;
+            if(f.stats!=null)boundaryPackets[slot]++;}
+
         if(slot==0){
             if(f!=null&&!f.phase.equals("warmup")){
                 lastPublic=neutral(f);lastPublicAt=now;
-                JSONObject round=obj(raw,"round");
-                String winner=str(round,"phase").equals("over")?str(round,"win_team"):"";
-                timeline.update(f.map,f.mode,f.phase,f.team,f.ct,f.t,winner,obj(raw,"map").optJSONObject("round_wins"));
+                timeline.update(f.map,f.mode,f.phase,f.team,f.ct,f.t,f.winner,obj(raw,"map").optJSONObject("round_wins"));
             }
             else if(f!=null||!canHold(raw))clearPublic();
         }
@@ -192,8 +230,19 @@ final class DirectEngine {
             if(prev!=null&&prev.sameScore(f))gain=earned[slot]&&prev.stats[3]>=0&&prev.stats[3]==f.stats[3];
             completed[slot]=f;earned[slot]=gain;
         }
+        // Produce the event model at ingress, not on renderer polling. Only the
+        // authenticated primary supplies public match state; the paired secondary
+        // contributes own completed counters after matching score and side.
+        ArenaState projected=baseSnapshot();
+        Frame main=fresh(0,now)?frames[0]:lastPublic;
+        int[][] samples=new int[2][];
+        if(main!=null&&!main.scoreOnly()&&!projected.scene.equals("stale_score")){
+            for(int i=0;i<2;i++){Frame sample=matchingSample(i,main,now);if(sample!=null)samples[i]=sample.stats;}
+        }
+        director.accept(projected,main==null?"":main.phase,timeline.reason(projected.ct+projected.t),samples,now,slot==0);
         return true;
     }
+    synchronized BroadcastFrame.Cue[] takeCues(){return director.drain();}
     private Frame matchingSample(int slot,Frame main,long now){
         if(slot==1&&!config.shared||!fresh(slot,now)||main.scoreOnly()||main.phase.equals("warmup"))return null;
         Frame current=frames[slot],sample=completed[slot];
@@ -211,7 +260,8 @@ final class DirectEngine {
             Math.abs(main.round-key.round)>1)return null;
         return loadouts[slot];
     }
-    synchronized ArenaState snapshot(){
+    synchronized ArenaState snapshot(){ArenaState s=baseSnapshot();return s.withBroadcast(director.frame(s,clock.now()));}
+    private ArenaState baseSnapshot(){
         long now=clock.now(); Frame f=fresh(0,now)?frames[0]:null;
         if(f==null&&frames[0]!=null){frames[0]=null;clearSamples();}
         boolean held=f==null&&lastPublic!=null&&lastPublicAt>=0&&now-lastPublicAt<=SCORE_HOLD_MS;

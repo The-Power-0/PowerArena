@@ -25,7 +25,6 @@ final class DirectServer implements AutoCloseable {
     private volatile SoundCallback audioEvent=s->{};
     private volatile SoundCallback previewEvent=s->{};
     interface SoundCallback { void accept(String event); }
-    private final SoundEvents soundEvents=new SoundEvents();
     void sound(SoundLibrary library,SoundCallback audio,SoundCallback preview){
         soundLibrary=library;audioEvent=audio;previewEvent=preview;
     }
@@ -108,7 +107,7 @@ final class DirectServer implements AutoCloseable {
                         "<p><a style=\"color:#83c7ff\" href=\""+key+"/primary\">Primary PC configuration</a></p>"+
                         "<p><a style=\"color:#83c7ff\" href=\""+key+"/secondary\">Secondary PC configuration</a></p>"+
                         "<p><a style=\"color:#83c7ff\" href=\""+key+"/sound\">Sound Studio</a></p>"+
-                        "<p><a style=\"color:#83c7ff\" href=\""+key+"/diagnostics\">Receiver diagnostics (sanitized)</a></p></body></html>";
+                        "<p><a style=\"color:#83c7ff\" href=\""+key+"/diagnostics\">GSI Event Laboratory (sanitized diagnostics)</a></p></body></html>";
                     reply(out,200,"text/html; charset=utf-8",html);return;
                 }
                 if(path.length==4){
@@ -141,11 +140,12 @@ final class DirectServer implements AutoCloseable {
                 boolean accepted;
                 synchronized(engine){
                     accepted=engine.ingest(slot,payload);
-                    if(accepted&&soundLibrary!=null){
-                        ArenaState state=engine.snapshot();int mvp=engine.mvpSlot();
-                        if(mvp>=0&&!soundLibrary.present(mvp==0?"mvp_primary":"mvp_secondary"))mvp=-1;
-                        String event=soundEvents.next(state,mvp);
-                        if(event!=null&&setupKey.isEmpty())audioEvent.accept(event);
+                    if(accepted){
+                        BroadcastFrame.Cue best=null;
+                        for(BroadcastFrame.Cue cue:engine.takeCues())
+                            if(soundLibrary!=null&&!cue.sound.isEmpty()&&soundLibrary.present(cue.sound)&&
+                                (best==null||cue.priority>best.priority))best=cue;
+                        if(best!=null&&setupKey.isEmpty())audioEvent.accept(best.sound);
                     }
                 }
                 if(accepted)signal();reply(out,accepted?200:403,null,null);
