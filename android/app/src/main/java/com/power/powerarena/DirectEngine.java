@@ -1,8 +1,8 @@
 package com.power.powerarena;
 
 import org.json.JSONObject;
-import java.util.Arrays;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 
 /** In-memory allowlist. Primary owns scene; secondary only contributes completed-round cards. */
 final class DirectEngine {
@@ -12,8 +12,7 @@ final class DirectEngine {
     private final Frame[] frames=new Frame[2], completed=new Frame[2];
     private final boolean[] earned=new boolean[2];
     private final long[] received={-1,-1}, stamps={-1,-1};
-    private final int[][] cards=new int[2][];
-    private Frame roundKey,lastPublic;
+    private Frame lastPublic;
     private long lastPublicAt=-1;
     static final long SCORE_HOLD_MS=90000;
     private final ArrayDeque<String> diagnostics=new ArrayDeque<>();
@@ -22,7 +21,6 @@ final class DirectEngine {
     private final long[] lastDiagnosticAt={0,0};
     private final String[] lastReason={"no authenticated packet","no authenticated packet"};
     private final String[] lastShape={"",""};
-    private int mvp=-1;
     private long sceneId;
     private String previous="";
     DirectEngine(DirectConfig config,Clock clock){this.config=config;this.clock=clock;}
@@ -45,7 +43,8 @@ final class DirectEngine {
         boolean scoreOnly(){return team.isEmpty();}
         boolean done(){return !scoreOnly()&&(phase.equals("gameover")||one(phase,"live","intermission")&&roundPhase.equals("over"));}
         boolean sameMatch(Frame b){return b!=null&&map.equals(b.map)&&mode.equals(b.mode);}
-        boolean sameRound(Frame b){return sameMatch(b)&&round==b.round&&ct==b.ct&&t==b.t&&team.equals(b.team);}
+        boolean sameScore(Frame b){return sameMatch(b)&&ct==b.ct&&t==b.t&&team.equals(b.team);}
+        boolean statsBoundary(){return !scoreOnly()&&(done()||phase.equals("live")&&roundPhase.equals("freezetime")&&total()>0);}
     }
     private static boolean mapName(String map){return map.matches("[a-zA-Z0-9_]{1,48}");}
     private static boolean mapMode(String mode){return one(mode,"competitive","premier","casual","scrimcomp2v2","wingman");}
@@ -56,7 +55,7 @@ final class DirectEngine {
         JSONObject p=obj(raw,"player"),m=obj(raw,"map"),r=obj(raw,"round");
         String team=str(p,"team"), map=str(m,"name"),mode=str(m,"mode"),phase=str(m,"phase"),rp=str(r,"phase");
         String activity=str(p,"activity");
-        boolean own=id.equals(str(p,"steamid"))&&one(team,"CT","T")&&activity.equals("playing");
+        boolean own=id.equals(str(p,"steamid"))&&one(team,"CT","T")&&one(activity,"playing","textinput","");
         int rn=(int)number(m,"round",0,250),ct=(int)number(obj(m,"team_ct"),"score",0,250),t=(int)number(obj(m,"team_t"),"score",0,250);
         if(explicitMenu(raw)||!mapName(map)||ct<0||t<0)return null;
         // Some spectator snapshots omit mode/phase. Only reuse metadata for the same
@@ -67,29 +66,35 @@ final class DirectEngine {
             if(!m.has("phase")){phase=lastPublic.phase;partialMetadata=true;}
         }
         if(!mapMode(mode)||!publicPhase(phase))return null;
-        if(!own||partialMetadata||rn<0||phase.equals("live")&&!one(rp,"freezetime","live","over")){
+        if(!own||partialMetadata||phase.equals("live")&&!one(rp,"freezetime","live","over")){
             // Public scoreboard is independent of player identity/activity/round phase.
-            // Only a token- and provider-authenticated primary may supply this data.
+            // Only the token- and provider-authenticated primary supplies display data.
             // Deliberately do not use player data or round/bomb fields here.
-            if(!primary||phase.equals("warmup"))return null;
+            if(phase.equals("warmup"))return null;
             return new Frame(map,mode,phase,"","","","",rn<0?Math.min(250,ct+t):rn,ct,t,null);
         }
         String winner=rp.equals("over")?str(r,"win_team"):"";
-        int[] stats=null;
-        if(phase.equals("gameover")||one(phase,"live","intermission")&&rp.equals("over")){
-            JSONObject s=obj(p,"match_stats");int[] v=new int[4];String[] keys={"kills","deaths","assists","mvps"};
-            boolean valid=number(s,"score",0,9999)>=0;
-            for(int i=0;i<4;i++){v[i]=(int)number(s,keys[i],0,9999);valid&=v[i]>=0;}
-            if(valid)stats=v;
-        }
+        // Freeze time occurs before gameplay resumes and is a second opportunity to
+        // sample the previous completed round from each authenticated own player.
+        boolean boundary=phase.equals("gameover")||one(phase,"live","intermission")&&rp.equals("over")||
+            phase.equals("live")&&rp.equals("freezetime")&&ct+t>0;
+        int[] stats=boundary?readStats(p):null;
         // Only globally announced round milestones, never the separate bomb object, site, carrier or timer.
         String bomb=str(r,"bomb");
         if(!("live".equals(phase)&&"live".equals(rp)&&"planted".equals(bomb))&&
            !("over".equals(rp)&&one(bomb,"defused","exploded")))bomb="";
-        return new Frame(map,mode,phase,rp,team,winner,bomb,rn,ct,t,stats);
+        return new Frame(map,mode,phase,rp,team,winner,bomb,rn<0?Math.min(250,ct+t):rn,ct,t,stats);
+    }
+    private static int[] readStats(JSONObject player){
+        JSONObject stats=obj(player,"match_stats");String[] keys={"kills","deaths","assists","mvps"};
+        int[] v=new int[4];boolean any=false;
+        for(int i=0;i<4;i++){v[i]=(int)number(stats,keys[i],0,9999);any|=v[i]>=0;}
+        // Missing independent fields are not zeros; the UI renders a dash.
+        return any?v:null;
     }
     private boolean fresh(int i,long now){return frames[i]!=null&&received[i]>=0&&now-received[i]<=15000;}
-    private void clearCards(){Arrays.fill(cards,null);roundKey=null;mvp=-1;}
+    private void clearSample(int i){completed[i]=null;earned[i]=false;}
+    private void clearSamples(){clearSample(0);clearSample(1);}
     private void clearPublic(){lastPublic=null;lastPublicAt=-1;}
     private boolean canHold(JSONObject raw){
         if(lastPublic==null||explicitMenu(raw))return false;
@@ -106,6 +111,8 @@ final class DirectEngine {
     private void note(int slot,JSONObject raw,String reason){
         JSONObject p=obj(raw,"player"),m=obj(raw,"map"),r=obj(raw,"round"),provider=obj(raw,"provider");
         String activity=str(p,"activity"),identity=str(p,"steamid");
+        int[] ownStats=identity.equals(config.ids[slot])?readStats(p):null;
+        int validStats=0;if(ownStats!=null)for(int v:ownStats)if(v>=0)validStats++;
         String shape="provider="+(provider.has("steamid")?"present":"missing")+
             " player="+(raw.optJSONObject("player")!=null?"present":"missing")+
             " activity="+(one(activity,"playing","spectating","menu","textinput")?activity:activity.isEmpty()?"missing":"other")+
@@ -116,7 +123,8 @@ final class DirectEngine {
             " mapPhase="+(publicPhase(str(m,"phase"))?"valid":"missing/invalid")+
             " scores="+(number(obj(m,"team_ct"),"score",0,250)>=0&&number(obj(m,"team_t"),"score",0,250)>=0?"valid":"missing/invalid")+
             " mapRound="+(number(m,"round",0,250)>=0?"valid":"missing/invalid")+
-            " roundPhase="+(one(str(r,"phase"),"freezetime","live","over")?"valid":"missing/invalid");
+            " roundPhase="+(one(str(r,"phase"),"freezetime","live","over")?"valid":"missing/invalid")+
+            " ownMatchStatsFields="+validStats+"/4";
         String entry=(slot==0?"primary":"secondary")+" "+reason+" | "+shape;
         lastReason[slot]=reason;lastShape[slot]=shape;
         // Deduplicate separately per source, so interleaved heartbeats do not flood the log.
@@ -128,9 +136,10 @@ final class DirectEngine {
         lastDiagnostic[slot]=entry;repeated[slot]=1;lastDiagnosticAt[slot]=clock.now();
     }
     synchronized String diagnosticReport(){
-        long now=clock.now();StringBuilder b=new StringBuilder("PowerArena 0.8.2 — receiver diagnostics\nNo raw payloads or credentials.\n");
+        long now=clock.now();StringBuilder b=new StringBuilder("PowerArena 0.8.3 — receiver diagnostics\nNo raw payloads or credentials.\n");
         for(int i=0;i<2;i++)b.append(i==0?"Primary":"Secondary").append(": ").append(lastReason[i])
             .append(" | last accepted packet ").append(received[i]<0?"none":Math.max(0,now-received[i])+" ms ago").append("\n").append(lastShape[i]).append("\n");
+        b.append("Verified boundary samples: primary=").append(completed[0]!=null?"available":"waiting").append(", secondary=").append(completed[1]!=null?"available":"waiting").append("\n");
         b.append("Last public score age: ").append(lastPublicAt<0?"none":Math.max(0,now-lastPublicAt)+" ms").append("\nRecent packet classifications:\n");
         for(String line:diagnostics)b.append(line).append("\n");
         for(int i=0;i<2;i++)if(!lastDiagnostic[i].isEmpty())b.append(lastDiagnostic[i]).append(" (x").append(repeated[i]).append(", ").append(Math.max(0,now-lastDiagnosticAt[i])).append(" ms ago)\n");
@@ -150,38 +159,38 @@ final class DirectEngine {
             if(f!=null&&!f.phase.equals("warmup")){lastPublic=neutral(f);lastPublicAt=now;}
             else if(f!=null||!canHold(raw))clearPublic();
         }
-        note(slot,raw,f!=null?(f.scoreOnly()?"public score only":"own player verified"):
+        note(slot,raw,f!=null?(f.scoreOnly()?"public score only":f.stats!=null?"own completed stats captured":f.statsBoundary()?"own boundary — stats missing":"own player verified"):
             (explicitMenu(raw)?"menu":slot==0&&lastPublic!=null?"incomplete — last known score":"no valid public score"));
         stamps[slot]=stamp;received[slot]=now;
-        if(old==null||f==null||!old.sameMatch(f)||old.scoreOnly()!=f.scoreOnly()||f.total()<old.total()||f.round<old.round||
-            f.phase.equals("warmup")&&!old.phase.equals("warmup")){
-            completed[slot]=null;earned[slot]=false;
-            if(slot==0){clearCards();if(frames[0]!=null){completed[1]=null;earned[1]=false;}}
+        boolean discontinuity=old==null||f==null||!old.sameMatch(f)||f.total()<old.total()||
+            (old.phase.equals("gameover")&&!f.phase.equals("gameover"))||
+            f.phase.equals("warmup")&&!old.phase.equals("warmup");
+        if(discontinuity){
+            clearSample(slot);
+            if(slot==0&&frames[0]!=null)clearSample(1);
         }
         frames[slot]=f;
-        if(f!=null&&f.done()&&f.stats!=null){
+        if(f!=null&&f.statsBoundary()&&f.stats!=null){
             Frame prev=completed[slot];
-            boolean gain=prev!=null&&prev.sameMatch(f)&&f.total()==prev.total()+1&&f.stats[3]==prev.stats[3]+1;
-            if(prev!=null&&prev.sameRound(f))gain=earned[slot];
+            boolean gain=prev!=null&&prev.sameMatch(f)&&prev.team.equals(f.team)&&f.total()==prev.total()+1&&
+                prev.stats[3]>=0&&f.stats[3]==prev.stats[3]+1;
+            if(prev!=null&&prev.sameScore(f))gain=earned[slot]&&prev.stats[3]>=0&&prev.stats[3]==f.stats[3];
             completed[slot]=f;earned[slot]=gain;
         }
-        capture(now);return true;
+        return true;
     }
-    private void capture(long now){
-        if(!fresh(0,now)||!frames[0].done())return;
-        Frame main=frames[0];
-        if(!main.sameRound(roundKey)){clearCards();roundKey=main;}
-        for(int i=0;i<2;i++){
-            if(i==1&&!config.shared)continue;
-            Frame f=frames[i],last=completed[i];
-            if(fresh(i,now)&&f.done()&&main.sameRound(f)&&last!=null&&main.sameRound(last)){
-                cards[i]=last.stats.clone();if(earned[i]&&mvp<0)mvp=i;
-            }
-        }
+    private Frame matchingSample(int slot,Frame main,long now){
+        if(slot==1&&!config.shared||!fresh(slot,now)||main.scoreOnly()||main.phase.equals("warmup"))return null;
+        Frame current=frames[slot],sample=completed[slot];
+        if(sample==null||!main.sameScore(sample)||!main.sameMatch(current)||main.ct!=current.ct||main.t!=current.t||Math.abs(main.round-sample.round)>1)return null;
+        // A verified completed snapshot can survive a later spectator packet, but never
+        // use that packet's team or stats; a verified conflicting side must hide the card.
+        if(!current.scoreOnly()&&!main.team.equals(current.team))return null;
+        return sample;
     }
     synchronized ArenaState snapshot(){
         long now=clock.now(); Frame f=fresh(0,now)?frames[0]:null;
-        if(f==null){clearCards();if(frames[0]!=null){frames[0]=null;completed[0]=null;earned[0]=false;completed[1]=null;earned[1]=false;}}
+        if(f==null&&frames[0]!=null){frames[0]=null;clearSamples();}
         boolean held=f==null&&lastPublic!=null&&lastPublicAt>=0&&now-lastPublicAt<=SCORE_HOLD_MS;
         if(!held&&lastPublicAt>=0&&now-lastPublicAt>SCORE_HOLD_MS)clearPublic();
         if(held)f=lastPublic;
@@ -200,13 +209,19 @@ final class DirectEngine {
             else if(f.roundPhase.equals("over"))scene=f.winner.equals(f.team)?"round_win":one(f.winner,"CT","T")?"round_loss":"round_over";
             else scene=f.roundPhase.equals("freezetime")?"freeze":"live";
         }
-        String name=f!=null&&f.done()&&mvp>=0?config.names[mvp]:"";
+        Frame[] matches=new Frame[2];String name="";
+        if(f!=null&&!f.scoreOnly()){
+            for(int i=0;i<2;i++){
+                matches[i]=matchingSample(i,f,now);
+                if(name.isEmpty()&&f.done()&&matches[i]!=null&&matches[i].done()&&matches[i].round==f.round&&earned[i])name=config.names[i];
+            }
+        }
         String key=scene+(f==null?"":":"+f.map+":"+f.mode+":"+f.total()+":"+f.team)+":"+name;
         if(!key.equals(previous)){sceneId++;previous=key;}
         if(f==null)return new ArenaState("idle",sceneId,"","","",0,0,0,"",new ArenaState.Card[0]);
         if(f.scoreOnly())return new ArenaState(scene,sceneId,f.map,f.mode,"",f.ct,f.t,f.round,"",new ArenaState.Card[0]);
-        ArenaState.Card[] out=new ArenaState.Card[2];
-        for(int i=0;i<2;i++)out[i]=new ArenaState.Card(config.names[i],scene.equals("warmup")||cards[i]==null?null:cards[i].clone());
+        ArenaState.Card[] out=new ArenaState.Card[config.shared?2:1];
+        for(int i=0;i<out.length;i++)out[i]=new ArenaState.Card(config.names[i],matches[i]==null?null:matches[i].stats.clone());
         return new ArenaState(scene,sceneId,f.map,f.mode,f.team,f.ct,f.t,f.round,name,out);
     }
     synchronized boolean receiving(int slot){return received[slot]>=0&&clock.now()-received[slot]<=15000;}

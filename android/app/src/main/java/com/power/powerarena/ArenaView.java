@@ -190,16 +190,15 @@ final class ArenaView extends View {
         }
     }
     private void card(Canvas c,ArenaState.Card card,int i,int accent,float age){
-        if(card.stats==null)return;
         float x=42+i*602,y=530+14*(1-ease(Math.max(0,age-.12f*i)/.55f));
         round(c,0xe10c1927,x,y,x+594,y+124,12);
         line(c,alpha(accent,150),2,x+14,y+2,x+580,y+2);
         text(c,fit(card.name.toUpperCase(Locale.ROOT),24,340),x+20,y+30,24,INK,true,Paint.Align.LEFT);
-        text(c,"LAST COMPLETED ROUND",x+574,y+28,12,MUTED,true,Paint.Align.RIGHT);
+        text(c,card.stats==null?"WAITING FOR VERIFIED STATS":"LAST COMPLETED ROUND",x+574,y+28,12,MUTED,true,Paint.Align.RIGHT);
         for(int j=0;j<4;j++){
             float px=x+75+j*148;
             text(c,STAT_LABELS[j],px,y+56,12,MUTED,true,Paint.Align.CENTER);
-            text(c,Integer.toString(card.stats[j]),px,y+98,34,INK,true,Paint.Align.CENTER);
+            text(c,card.stats==null||card.stats[j]<0?"—":Integer.toString(card.stats[j]),px,y+98,34,INK,true,Paint.Align.CENTER);
             if(j<3)line(c,0x225b7490,1,x+148*(j+1),y+48,x+148*(j+1),y+108);
         }
     }
@@ -240,7 +239,7 @@ final class ArenaView extends View {
             text(c,String.format(Locale.ROOT,"%.0f FPS / %d TARGET  %.1f ms CPU",measuredFps,governor.target(),drawAverage),
                 1099,32,13,INK,true,Paint.Align.RIGHT);
         }
-        text(c,"SELECT: SETTINGS    v0.8.2",1236,686,15,MUTED,true,Paint.Align.RIGHT);
+        text(c,"SELECT: SETTINGS    v0.8.3",1236,686,15,MUTED,true,Paint.Align.RIGHT);
         c.restore();
         float drawMs=(System.nanoTime()-drawStart)/1000000f;
         float interval=lastFrame==0?0:now-lastFrame;lastFrame=now;

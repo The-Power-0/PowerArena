@@ -37,6 +37,36 @@ public class DirectReceiverTest {
         e.ingest(0,packet(0,"live",2,0,5));assertEquals("",e.snapshot().mvp);
         assertEquals(1,e.snapshot().cards[0].stats[3]);
     }
+    @Test public void buyPhaseRecoversBothCardsAfterDeathAndDoesNotReadLiveStats() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        e.ingest(0,packet(0,"live",3,2,0));e.ingest(1,packet(1,"live",3,2,0));
+        JSONObject watched=watching(4,2,"over");e.ingest(0,watched);
+        JSONObject second=packet(1,"over",4,2,99);second.getJSONObject("player").put("steamid",cfg.ids[0]);
+        e.ingest(1,second);assertEquals(0,e.snapshot().cards.length);
+        JSONObject freeze2=packet(1,"freezetime",4,2,2);
+        freeze2.getJSONObject("player").getJSONObject("match_stats").remove("score");
+        freeze2.getJSONObject("map").put("round",7);
+        e.ingest(1,freeze2);
+        JSONObject freeze1=packet(0,"freezetime",4,2,1);
+        freeze1.getJSONObject("player").getJSONObject("match_stats").remove("score");
+        freeze1.getJSONObject("player").remove("activity");
+        e.ingest(0,freeze1);
+        ArenaState s=e.snapshot();assertEquals("freeze",s.scene);
+        assertEquals(1,s.cards[0].stats[3]);assertEquals(2,s.cards[1].stats[3]);assertEquals("",s.mvp);
+        JSONObject live=packet(0,"live",4,2,10);live.getJSONObject("player").getJSONObject("match_stats").put("kills",999);
+        e.ingest(0,live);s=e.snapshot();assertEquals(9,s.cards[0].stats[0]);assertEquals(1,s.cards[0].stats[3]);
+    }
+    @Test public void partialOwnCountersAreNotInventedOrReplacedWithWatchedStats() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        JSONObject p=packet(0,"freezetime",2,1,0);
+        JSONObject stats=p.getJSONObject("player").getJSONObject("match_stats");stats.remove("score");stats.remove("mvps");stats.remove("assists");
+        e.ingest(0,p);assertArrayEquals(new int[]{9,2,-1,-1},e.snapshot().cards[0].stats);
+        JSONObject fake=packet(1,"freezetime",2,1,99);fake.getJSONObject("player").put("steamid",cfg.ids[0]);e.ingest(1,fake);
+        assertNull(e.snapshot().cards[1].stats);
+        JSONObject wrongSide=packet(1,"freezetime",2,1,5);wrongSide.getJSONObject("player").put("team","T");e.ingest(1,wrongSide);
+        assertNull(e.snapshot().cards[1].stats);
+        assertTrue(e.diagnosticReport().contains("ownMatchStatsFields=2/4"));
+    }
     @Test public void credentialsSpectatorAndStaleFailClosed() throws Exception {
         DirectEngine e=new DirectEngine(cfg,()->now);
         JSONObject wrong=packet(0,"live",1,0,0);wrong.getJSONObject("auth").put("token","bad");
@@ -65,8 +95,8 @@ public class DirectReceiverTest {
         e.ingest(0,watching(9,7,"over"));s=e.snapshot();
         assertEquals("spectator",s.scene);assertEquals(9,s.ct);assertEquals(0,s.cards.length);
         e.ingest(0,packet(0,"freezetime",9,7,1));s=e.snapshot();
-        assertEquals("freeze",s.scene);assertEquals("CT",s.team);assertNull(s.cards[0].stats);
-        assertNull(s.cards[1].stats);assertEquals("",s.mvp);
+        assertEquals("freeze",s.scene);assertEquals("CT",s.team);assertNotNull(s.cards[0].stats);
+        assertNotNull(s.cards[1].stats);assertEquals("",s.mvp);
     }
     @Test public void publicScoreWorksWithoutAnyPlayerOrRoundData() throws Exception {
         DirectEngine e=new DirectEngine(cfg,()->now);
@@ -117,7 +147,7 @@ public class DirectReceiverTest {
         DirectEngine e=new DirectEngine(cfg,()->now);
         e.ingest(0,packet(0,"over",2,0,0));e.ingest(1,packet(1,"over",1,0,0));assertNull(e.snapshot().cards[1].stats);
         DirectConfig no=new DirectConfig(cfg.names,cfg.ids,cfg.tokens,false);
-        e=new DirectEngine(no,()->now);e.ingest(0,packet(0,"over",2,0,0));e.ingest(1,packet(1,"over",2,0,0));assertNull(e.snapshot().cards[1].stats);
+        e=new DirectEngine(no,()->now);e.ingest(0,packet(0,"over",2,0,0));e.ingest(1,packet(1,"over",2,0,0));assertEquals(1,e.snapshot().cards.length);
     }
     private HttpURLConnection request(int port,String path,String content) throws Exception {
         HttpURLConnection c=(HttpURLConnection)new URL("http://127.0.0.1:"+port+path).openConnection();
