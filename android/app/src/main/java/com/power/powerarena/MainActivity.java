@@ -66,7 +66,7 @@ public final class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         prefs=getSharedPreferences("arena",MODE_PRIVATE);
         try{
-            soundLibrary=new SoundLibrary(new java.io.File(getFilesDir(),"sound-studio"));
+            soundLibrary=new SoundLibrary(new java.io.File(getFilesDir(),"sound-studio-v2"));
             soundPlayback=new SoundPlayback(handler,soundLibrary);
             soundPlayback.enabled(prefs.getBoolean("sound_enabled",true));
         }catch(java.io.IOException e){android.util.Log.w("PowerArena","Sound storage unavailable");}
