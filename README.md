@@ -225,6 +225,8 @@ Keep the private signing backup safe to enable future in-place updates. Do not i
 
 Open **Settings** on Fire TV, visit its temporary setup URL on either PC, then choose **Sound Studio**. Upload audio you have permission to use (MP3/WAV/OGG/FLAC/M4A), or open the standalone [SoundPack Generator](tools/PowerArena-SoundPack.html) locally in your browser to create a `.powerpack`. The pack contains only files you select, mapped to named events; it never scans or extracts game archives. The app includes no audio assets.
 
+The optional Windows SoundPack Studio adds Steam installation discovery, conversion of authorized loose Source 2 audio resources using S2V, automatic event-name mapping, and direct LAN upload. See the [Windows companion and authorized audio preparation guide](docs/windows-soundpack.md).
+
 Preview on the TV, replace/remove individual clips, and enable/disable automatic playback from the TV settings. MVP anthems follow the configured primary and secondary Steam accounts only when GSI verifies a new MVP. A single priority-aware player limits each clip to 15 seconds. Unsupported/unverifiable match events remain silent. The setup link is temporary, HTTP-only for trusted LAN use; do not forward port 8787. File limits: 8 MiB per clip and 32 MiB per pack.
 
 ## Broadcast Match Engine (0.13.0)
