@@ -272,6 +272,64 @@ public class DirectReceiverTest {
         assertEquals("mvp_secondary",state.broadcast.cue.sound);assertEquals(1,state.broadcast.cards[1].stats[3]);
         assertEquals(1,e.takeCues().length);
     }
+    private void prime(DirectEngine e)throws Exception{
+        e.ingest(0,packet(0,"freezetime",0,0,0));
+        e.ingest(1,packet(1,"freezetime",0,0,0));e.takeCues();
+    }
+    private int mvpCues(DirectEngine e,String sound){
+        int count=0;for(BroadcastFrame.Cue c:e.takeCues())if(c.type.equals("mvp")&&c.sound.equals(sound))count++;return count;
+    }
+    @Test public void secondaryMvpPlaysAtRoundEndWhilePrimarySpectates()throws Exception{
+        DirectEngine e=new DirectEngine(cfg,()->now);prime(e);
+        e.ingest(0,watching(1,0,"over"));e.takeCues();
+        e.ingest(1,packet(1,"over",1,0,1));
+        assertEquals("spectator",e.snapshot().scene);
+        assertEquals(1,mvpCues(e,"mvp_secondary"));
+        e.ingest(1,packet(1,"freezetime",1,0,1));assertEquals(0,mvpCues(e,"mvp_secondary"));
+    }
+    @Test public void secondaryAheadOfPrimaryPublicScoreStillTriggersOnce()throws Exception{
+        DirectEngine e=new DirectEngine(cfg,()->now);prime(e);
+        e.ingest(1,packet(1,"over",1,0,1));assertEquals(0,mvpCues(e,"mvp_secondary"));
+        e.ingest(0,watching(1,0,"over"));assertEquals(1,mvpCues(e,"mvp_secondary"));
+    }
+    @Test public void ownIdentitySpectatingAtBoundaryCanConfirmMvp()throws Exception{
+        DirectEngine e=new DirectEngine(cfg,()->now);prime(e);
+        JSONObject p=packet(0,"over",1,0,1);p.getJSONObject("player").put("activity","spectating");
+        e.ingest(0,p);assertEquals(1,mvpCues(e,"mvp_primary"));
+    }
+    @Test public void pairedObservationConfirmsMvpButNotWatchedStats()throws Exception{
+        DirectEngine e=new DirectEngine(cfg,()->now);prime(e);
+        JSONObject p=watching(1,0,"over");p.getJSONObject("player").put("team","CT").getJSONObject("match_stats").put("mvps",1).put("kills",999);
+        e.ingest(0,p);assertEquals(1,mvpCues(e,"mvp_secondary"));
+        assertEquals("spectator",e.snapshot().scene);assertEquals(9,e.snapshot().broadcast.cards[1].stats[0]);
+        e.ingest(0,p);assertEquals(0,mvpCues(e,"mvp_secondary"));
+        e.ingest(1,packet(1,"over",1,0,1));assertEquals(0,mvpCues(e,"mvp_secondary"));
+    }
+    @Test public void pairedPrimaryMvpConfirmedBySecondaryWhileBothViewsAreScoreOnly()throws Exception{
+        DirectEngine e=new DirectEngine(cfg,()->now);prime(e);
+        e.ingest(0,watching(1,0,"over"));e.takeCues();
+        JSONObject observed=packet(1,"over",1,0,1);
+        observed.getJSONObject("player").put("steamid",cfg.ids[0]);
+        e.ingest(1,observed);assertEquals(1,mvpCues(e,"mvp_primary"));
+    }
+    @Test public void wrongSideUnrelatedJumpAndLiveObservationCannotTriggerMvp()throws Exception{
+        DirectEngine e=new DirectEngine(cfg,()->now);prime(e);
+        JSONObject p=watching(1,0,"over");p.getJSONObject("player").getJSONObject("match_stats").put("mvps",1);
+        e.ingest(0,p);assertEquals(0,mvpCues(e,"mvp_secondary"));
+        p.getJSONObject("player").put("team","CT").put("steamid","76561198000000009");
+        e.ingest(0,p);assertEquals(0,mvpCues(e,"mvp_secondary"));
+        p.getJSONObject("player").put("steamid",cfg.ids[1]).getJSONObject("match_stats").put("mvps",3);
+        e.ingest(0,p);assertEquals(0,mvpCues(e,"mvp_secondary"));
+        p.getJSONObject("round").put("phase","live");p.getJSONObject("player").getJSONObject("match_stats").put("mvps",1);
+        e.ingest(0,p);assertEquals(0,mvpCues(e,"mvp_secondary"));
+    }
+    @Test public void spectatorMvpUnavailableFallsBackToOwnFreezeWithoutDuplicate()throws Exception{
+        DirectEngine e=new DirectEngine(cfg,()->now);prime(e);
+        JSONObject p=watching(1,0,"over");p.getJSONObject("player").put("steamid","76561198000000009");
+        e.ingest(0,p);assertEquals(0,mvpCues(e,"mvp_primary"));
+        e.ingest(0,packet(0,"freezetime",1,0,1));assertEquals(1,mvpCues(e,"mvp_primary"));
+        e.ingest(0,packet(0,"freezetime",1,0,1));assertEquals(0,mvpCues(e,"mvp_primary"));
+    }
     @Test public void sameTimestampScoreRollbackDoesNotRestartSession() throws Exception {
         DirectEngine e=new DirectEngine(cfg,()->now);
         e.ingest(0,packet(0,"live",4,3,0));long session=e.snapshot().broadcast.session;
