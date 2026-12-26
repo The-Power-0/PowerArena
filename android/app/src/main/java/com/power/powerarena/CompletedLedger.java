@@ -24,6 +24,12 @@ final class CompletedLedger {
             stats[i]=value;
         }
     }
+    boolean validatesObservedMvp(int next,int value){
+        if(value<0||value>9999)return false;
+        if(round==next-1&&stats!=null&&stats[3]>=0)return value==stats[3]+1;
+        return round==next&&previousRound==next-1&&previous!=null&&previous[3]>=0&&
+            stats!=null&&stats[3]<=value&&value==previous[3]+1;
+    }
     int delta(int field){
         if(stats==null||previous==null||previousRound!=round-1||stats[field]<0||previous[field]<0)return -1;
         return stats[field]-previous[field];
