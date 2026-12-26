@@ -44,7 +44,7 @@ public final class MainActivity extends Activity {
                 if(server==null)arena.update(ArenaState.idle(),"NO LAN");
                 else if(!"LISTENING".equals(server.status))arena.update(ArenaState.idle(),server.status);
                 else if(testing)arena.update(server.testScene.snapshot(),"TEST MODE");
-                else arena.update(server.engine.snapshot(),server.engine.receiving(0)?"CONNECTED":"WAITING FOR CS2");
+                else {ArenaState state=server.engine.snapshot();arena.update(state,state.scene.equals("stale_score")?"SCORE DATA PAUSED":server.engine.receiving(0)?"CONNECTED":"WAITING FOR CS2");}
             }
             handler.postDelayed(this,750);
         }
@@ -197,7 +197,7 @@ public final class MainActivity extends Activity {
         if(server==null||!"LISTENING".equals(server.status)){info.setText("Receiver: "+(server==null?"starting":server.status));return;}
         info.setText("On each PC open: http://"+ip+":"+DirectConfig.PORT+"/setup/"+setupKey+
             "\nPrimary: "+(server.engine.receiving(0)?"receiving":"waiting")+"   •   Secondary: "+(server.engine.receiving(1)?"receiving":"waiting")+
-            "\nPrivate LAN only. Download links close when you leave settings.");
+            "\nOpen the setup page for sanitized receiver diagnostics.\nPrivate LAN only. Links close when you leave settings.");
     }
     @Override protected void onResume(){super.onResume();resumed=true;immersive();refresh();}
     @Override protected void onPause(){resumed=false;testing=false;handler.removeCallbacks(liveTick);handler.removeCallbacks(demoTick);arena.running(false);closeServer();super.onPause();}

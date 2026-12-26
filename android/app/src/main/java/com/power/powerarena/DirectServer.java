@@ -92,10 +92,12 @@ final class DirectServer implements AutoCloseable {
                         "<body style=\"font:18px system-ui;background:#101827;color:#e7effb;padding:32px\"><h1>PowerArena setup</h1>"+
                         "<p>Download only the file for this PC. Put it in CS2's game/csgo/cfg folder, then restart CS2. Leave other GSI files untouched.</p>"+
                         "<p><a style=\"color:#83c7ff\" href=\""+key+"/primary\">Primary PC configuration</a></p>"+
-                        "<p><a style=\"color:#83c7ff\" href=\""+key+"/secondary\">Secondary PC configuration</a></p></body></html>";
+                        "<p><a style=\"color:#83c7ff\" href=\""+key+"/secondary\">Secondary PC configuration</a></p>"+
+                        "<p><a style=\"color:#83c7ff\" href=\""+key+"/diagnostics\">Receiver diagnostics (sanitized)</a></p></body></html>";
                     reply(out,200,"text/html; charset=utf-8",html);return;
                 }
                 if(path.length==4){
+                    if(path[3].equals("diagnostics")){reply(out,200,"text/plain; charset=utf-8",engine.diagnosticReport());return;}
                     int slot=path[3].equals("primary")?0:path[3].equals("secondary")?1:-1;
                     if(slot>=0){reply(out,200,"application/octet-stream",config.cfg(host,slot));return;}
                 }

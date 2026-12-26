@@ -6,11 +6,11 @@
 
 LAN-first, cinematic match atmosphere for Counter-Strike 2 — part of the Power ecosystem.
 
-`0.8.1` standalone native Fire TV · Java · optional legacy web receiver
+`0.8.2` standalone native Fire TV · Java · optional legacy web receiver
 
 </div>
 
-## Standalone Fire TV (0.8.1)
+## Standalone Fire TV (0.8.2)
 
 PowerArena turns a spare TV into a dedicated ambient match display: a large score, animated CT/T atmospheres, buy phase, round and match results, halftime, completed-round player cards, and MVP spotlights when an incremental MVP can be established. It is deliberately **not a tactical companion**.
 
@@ -22,7 +22,7 @@ CS2 primary PC   ── authenticated GSI ──┐
 CS2 secondary PC ── authenticated GSI ──┘    receiver + native display
 ```
 
-1. Download the signed 0.8.1 APK from [Releases](https://github.com/The-Power-0/PowerArena/releases) and sideload with `adb install -r PowerArena-v0.8.1.apk`.
+1. Download the signed 0.8.2 APK from [Releases](https://github.com/The-Power-0/PowerArena/releases) and sideload with `adb install -r PowerArena-v0.8.2.apk`.
 2. Open PowerArena. Enter each player's 17-digit SteamID64 and name. Primary drives the match. Enable the secondary card only if both players always play on the same team in the same match. Select **Save / config links**.
 3. On each gaming PC, open the temporary setup URL displayed on the TV in a browser. Download the corresponding primary or secondary configuration. Copy `gamestate_integration_powerarena.cfg` to CS2's `game\csgo\cfg\` folder (Steam → CS2 → Properties → Installed Files → Browse). Leave all other GSI files alone.
 4. Select **Start arena**. Restart CS2 on both PCs. Test in a private match. Keep the app open; it listens only in the foreground. Press Select to open settings and see feed status or try Demo. Low-power mode targets 20 FPS.
@@ -47,6 +47,10 @@ Public bomb-event animations use only the existing round announcement field (`ro
 Download `PowerArena-Lab.bat` from the release and double-click it on either configured Windows PC. It opens a native WinForms panel without external installs. Enable PC animation test on the TV first. The lab locates the existing dedicated GSI configuration, or browse for it. Control all scenes, scores, round, side, maps, both synthetic stat cards and MVP. Auto showcase walks every scene; Stress test sends up to four synthetic requests per second for 30 seconds and reports HTTP successes/failures and response times. It does not measure TV display latency. Leave test mode on the TV to resume live game data.
 
 In TV settings select Auto, 20, 30 or 60 FPS, visual intensity, and an optional diagnostics overlay. Auto starts at 30 and adapts with hysteresis using measured CPU drawing time and frame cadence. Actual delivered FPS may differ from the target; use the diagnostics overlay to test on your hardware.
+
+## Independent scoreboard and receiver diagnostics (0.8.2)
+
+Authenticated public match scores are independent of the player and round blocks. Incomplete or stale feeds retain a clearly labeled last-known score for a maximum of 90 seconds since the last valid public score. Explicit menus clear it. If needed, select Settings on the TV, open the temporary setup page on a PC, and copy Receiver diagnostics (sanitized). This report is bounded, in memory only, with no tokens, IDs, raw payloads or player details.
 
 ## Spectator scoreboard continuity (0.8.1)
 
@@ -150,7 +154,7 @@ PowerArena subscribes only to provider, map, round, player identity and own matc
 | Inputs, recommendations, alerts, sound cues | Never |
 | Persistent raw payloads or access logs | None |
 
-For the native APK 0.8.1, an authenticated primary already in a match can continue showing only public map and scores while the watched-player identity is unavailable or different and the activity is playing/spectating. No watched-player details, own-side attribution, stats, MVP, objective events or hype are exposed. A menu, changed/reset match, expired feed or invalid packet still causes idle or rejection. The legacy receiver retains its original stricter behavior. Stats may be missing if no completed-round report is received. GSI is not proof of league permission: verify the external-display policy of FACEIT, tournaments and other competitive platforms before using PowerArena there. Leave it off if there is uncertainty.
+For the native APK 0.8.2, valid public scores from the authenticated primary remain available even when player identity, activity or round information is unavailable. No watched-player details, own-side attribution, stats, MVP, objective events or hype are exposed. Incomplete or stale data is explicitly marked and expires after 90 seconds from the last confirmed score; explicit menus clear it. The legacy receiver retains its original stricter behavior. Stats may be missing if no completed-round report is received. GSI is not proof of league permission: verify the external-display policy of FACEIT, tournaments and other competitive platforms before using PowerArena there. Leave it off if there is uncertainty.
 
 The default is conservative; there is no tactical/unrestricted mode.
 

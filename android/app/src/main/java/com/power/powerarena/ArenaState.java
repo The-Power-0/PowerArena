@@ -9,7 +9,7 @@ import java.util.Set;
 final class ArenaState {
     static final Set<String> SCENES = new HashSet<>(Arrays.asList(
             "idle","warmup","freeze","live","round_win","round_loss","round_over",
-            "intermission","match_win","match_loss","match_draw","bomb_planted","bomb_defused","bomb_exploded","spectator"));
+            "intermission","match_win","match_loss","match_draw","bomb_planted","bomb_defused","bomb_exploded","spectator","stale_score"));
     final String scene, map, game, team, mvp;
     final long id;
     final int ct, t, round;
@@ -23,6 +23,7 @@ final class ArenaState {
         final String name; final int[] stats;
         Card(String name,int[] stats) { this.name=name; this.stats=stats; }
     }
+    static boolean scoreOnly(String scene){return scene.equals("spectator")||scene.equals("stale_score");}
     static ArenaState idle() { return new ArenaState("idle",0,"","","",0,0,0,"",new Card[0]); }
     static int value(JSONObject o,String k,int max) {
         Object v=o.opt(k);
@@ -44,7 +45,7 @@ final class ArenaState {
         if(!SCENES.contains(scene)) throw new IllegalArgumentException("Unknown scene");
         if(scene.equals("idle")) return idle();
         JSONObject score=o.getJSONObject("score");
-        if(scene.equals("spectator"))return new ArenaState(scene,o.getLong("scene_id"),label(o,"map",48),label(o,"game_mode",24),"",value(score,"CT",250),value(score,"T",250),value(o,"round",250),"",new Card[0]);
+        if(scoreOnly(scene))return new ArenaState(scene,o.getLong("scene_id"),label(o,"map",48),label(o,"game_mode",24),"",value(score,"CT",250),value(score,"T",250),value(o,"round",250),"",new Card[0]);
         String team=o.optString("team");
         if(!team.equals("CT") && !team.equals("T")) throw new IllegalArgumentException("Invalid side");
         JSONArray players=o.optJSONArray("players");

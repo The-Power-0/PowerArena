@@ -56,7 +56,7 @@ function Read-Config([string]$path) {
     if (($parts -join '.') -ne $hostIp -or ($parts | Where-Object {$_ -gt 255}).Count -gt 0 -or !($parts[0] -eq 10 -or ($parts[0] -eq 192 -and $parts[1] -eq 168) -or ($parts[0] -eq 172 -and $parts[1] -ge 16 -and $parts[1] -le 31))) {throw 'Only private LAN IPv4 addresses are allowed.'}
     return @{uri="http://${hostIp}:8787/test/$slot";token=$t[0].Groups[1].Value;slot=$slot;hostIp=$hostIp}
 }
-$scenes = @('idle','warmup','freeze','live','bomb_planted','bomb_defused','bomb_exploded','round_win','round_loss','round_over','intermission','match_win','match_loss','match_draw','spectator')
+$scenes = @('idle','warmup','freeze','live','bomb_planted','bomb_defused','bomb_exploded','round_win','round_loss','round_over','intermission','match_win','match_loss','match_draw','spectator','stale_score')
 function Number-InRange([string]$s,[int]$max) {
     $n=0
     if (![int]::TryParse($s,[ref]$n) -or $n -lt 0 -or $n -gt $max){throw "Enter a whole number from 0 to $max."}

@@ -70,7 +70,7 @@ final class ArenaView extends View {
             case "round_loss":case "match_loss":return 0xffe45a72;
             case "match_win":return 0xffba91ff;
             case "match_draw":case "intermission":return 0xffc3b8ff;
-            case "freeze":case "spectator":return 0xffa5b5d9;
+            case "freeze":case "spectator":case "stale_score":return 0xffa5b5d9;
             case "idle":return 0xffde5274;
             default:return s.team.equals("T")?T:CT;
         }
@@ -227,7 +227,7 @@ final class ArenaView extends View {
             scorePanel(c,42,state.ct,oldCt,CT,"COUNTER-TERRORISTS",state.team.equals("CT"),scoreAge);
             scorePanel(c,738,state.t,oldT,T,"TERRORISTS",state.team.equals("T"),scoreAge);
             round(c,0xdd101b2a,560,185,720,310,16);stroke(alpha(accent,112),2);rect.set(560,185,720,310);c.drawRoundRect(rect,16,16,p);
-            boolean scoreOnly=state.scene.equals("spectator");
+            boolean scoreOnly=ArenaState.scoreOnly(state.scene);
             text(c,scoreOnly?"PLAYED":state.scene.startsWith("match_")?"FINAL":"ROUND",640,217,17,MUTED,true,Paint.Align.CENTER);
             int round=scoreOnly?state.ct+state.t:testing?Math.max(1,state.round):Math.max(1,state.ct+state.t+(finished()?0:1));
             text(c,Integer.toString(round),640,276,51,INK,true,Paint.Align.CENTER);
@@ -240,7 +240,7 @@ final class ArenaView extends View {
             text(c,String.format(Locale.ROOT,"%.0f FPS / %d TARGET  %.1f ms CPU",measuredFps,governor.target(),drawAverage),
                 1099,32,13,INK,true,Paint.Align.RIGHT);
         }
-        text(c,"SELECT: SETTINGS    v0.8.1",1236,686,15,MUTED,true,Paint.Align.RIGHT);
+        text(c,"SELECT: SETTINGS    v0.8.2",1236,686,15,MUTED,true,Paint.Align.RIGHT);
         c.restore();
         float drawMs=(System.nanoTime()-drawStart)/1000000f;
         float interval=lastFrame==0?0:now-lastFrame;lastFrame=now;
@@ -259,6 +259,7 @@ final class ArenaView extends View {
             case "freeze":return "GET READY";
             case "live":return "ROUND LIVE";
             case "spectator":return "MATCH SCORE";
+            case "stale_score":return "LAST KNOWN SCORE";
             case "bomb_planted":return "BOMB PLANTED";
             case "bomb_defused":return "BOMB DEFUSED";
             case "bomb_exploded":return "BOMB EXPLODED";
@@ -278,6 +279,7 @@ final class ArenaView extends View {
             case "freeze":return "BUY PHASE";
             case "live":return "MAKE EVERY ROUND COUNT";
             case "spectator":return "SCORE ONLY  •  PLAYER VIEW UNAVAILABLE";
+            case "stale_score":return "SCORE MAY BE OUT OF DATE  •  WAITING FOR GSI";
             case "bomb_planted":return "OBJECTIVE ACTIVE";
             case "bomb_defused":return "ROUND OBJECTIVE SECURED";
             case "bomb_exploded":return "ROUND OBJECTIVE COMPLETE";
