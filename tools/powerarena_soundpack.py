@@ -34,6 +34,71 @@ def find_cli():
     return shutil.which(CLI_NAME) or ""
 
 
+def steam_roots():
+    """Discover Steam's install root from Windows registry and usual defaults."""
+    roots = []
+    if os.name == "nt":
+        import winreg
+        for hive, subkey, value in (
+            (winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath"),
+            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+        ):
+            for view in (0, winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
+                try:
+                    with winreg.OpenKey(hive, subkey, 0, winreg.KEY_READ | view) as key:
+                        value_data, _ = winreg.QueryValueEx(key, value)
+                        if isinstance(value_data, str) and value_data:
+                            roots.append(Path(value_data))
+                except OSError:
+                    pass
+        for name in ("ProgramFiles(x86)", "ProgramFiles", "ProgramW6432"):
+            if os.environ.get(name):
+                roots.append(Path(os.environ[name]) / "Steam")
+    return roots
+
+
+def vdf_values(path, key):
+    """Read selected quoted VDF metadata fields; never read game asset archives."""
+    try:
+        with Path(path).open("rb") as stream:
+            raw = stream.read(2 * 1024 * 1024 + 1)
+        if len(raw) > 2 * 1024 * 1024:
+            return []
+        content = raw.decode("utf-8-sig", errors="replace")
+    except OSError:
+        return []
+    matches = re.findall(r'"' + re.escape(key) + r'"\s*"((?:\\.|[^"\\])*)"', content, re.I)
+    return [re.sub(r'\\([\\"])', r'\1', value) for value in matches]
+
+
+def detect_cs2(roots=None):
+    """Locate a verified CS2 installation using Steam metadata only."""
+    roots = steam_roots() if roots is None else roots
+    libraries = []
+    seen = set()
+    for root in roots:
+        for library in [Path(root), *(
+            Path(p) for p in vdf_values(Path(root) / "steamapps" / "libraryfolders.vdf", "path")
+            if p and Path(p).is_absolute()
+        )]:
+            key = os.path.normcase(os.path.abspath(library))
+            if key not in seen:
+                seen.add(key)
+                libraries.append(library)
+    for library in libraries:
+        steamapps = library / "steamapps"
+        manifest = steamapps / "appmanifest_730.acf"
+        names = vdf_values(manifest, "installdir")
+        for name in names or ["Counter-Strike Global Offensive"]:
+            if not name or name in (".", "..") or any(c in name for c in '/\\:'):
+                continue
+            installation = steamapps / "common" / name
+            if (installation / "game" / "csgo" / "cfg").is_dir():
+                return installation
+    return None
+
+
 def match_folder(folder):
     """Find exact event-named loose files, never crawl game archives."""
     folder = Path(folder)
@@ -173,8 +238,8 @@ def main():
 
     root = tk.Tk()
     root.title("PowerArena | SoundPack Studio")
-    root.geometry("880x710")
-    root.minsize(740, 640)
+    root.geometry("880x760")
+    root.minsize(740, 690)
     style = ttk.Style(root)
     style.theme_use("clam")
     style.configure("TFrame", background="#151b25")
@@ -205,11 +270,34 @@ def main():
         buttons.append(b)
         return b
 
-    ttk.Label(container, text="S2V CLI (optional)").grid(row=2, column=0, sticky="w")
-    ttk.Entry(container, textvariable=cli).grid(row=2, column=1, sticky="ew")
-    btn("Browse…", lambda: browse(cli, [("S2V executable", "*.exe"), ("All files", "*")]), 2, 2)
-    ttk.Label(container, text="Fire TV setup URL").grid(row=3, column=0, sticky="w")
-    ttk.Entry(container, textvariable=url).grid(row=3, column=1, columnspan=2, sticky="ew", padx=(0, 2))
+    installation_text = tk.StringVar(value="Detecting Steam installation…")
+    ttk.Label(container, text="CS2 installation").grid(row=2, column=0, sticky="w")
+    ttk.Entry(container, textvariable=installation_text, state="readonly").grid(row=2, column=1, sticky="ew")
+    discovery = queue.Queue()
+
+    def locate():
+        installation_text.set("Detecting Steam installation…")
+        def scan():
+            try:
+                found = detect_cs2()
+                discovery.put(str(found) if found else "CS2 not detected (audio import still available)")
+            except OSError:
+                discovery.put("Could not read Steam installation metadata")
+        threading.Thread(target=scan, daemon=True).start()
+
+    btn("Detect", locate, 2, 2)
+    def discovery_tick():
+        while not discovery.empty():
+            installation_text.set(discovery.get_nowait())
+        root.after(150, discovery_tick)
+
+    root.after(0, locate)
+    root.after(150, discovery_tick)
+    ttk.Label(container, text="S2V CLI (optional)").grid(row=3, column=0, sticky="w")
+    ttk.Entry(container, textvariable=cli).grid(row=3, column=1, sticky="ew")
+    btn("Browse…", lambda: browse(cli, [("S2V executable", "*.exe"), ("All files", "*")]), 3, 2)
+    ttk.Label(container, text="Fire TV setup URL").grid(row=4, column=0, sticky="w")
+    ttk.Entry(container, textvariable=url).grid(row=4, column=1, columnspan=2, sticky="ew", padx=(0, 2))
 
     def folder():
         p = filedialog.askdirectory()
@@ -223,13 +311,13 @@ def main():
         except (OSError, ValueError) as e:
             messagebox.showerror("Folder import", str(e))
 
-    btn("Auto-map folder…", folder, 4, 2)
-    ttk.Label(container, text="Event slots", font=("Segoe UI", 12, "bold")).grid(row=4, column=0, sticky="w")
-    for row, (slot, label) in enumerate(EVENTS.items(), 5):
+    btn("Auto-map folder…", folder, 5, 2)
+    ttk.Label(container, text="Event slots", font=("Segoe UI", 12, "bold")).grid(row=5, column=0, sticky="w")
+    for row, (slot, label) in enumerate(EVENTS.items(), 6):
         ttk.Label(container, text=label).grid(row=row, column=0, sticky="w")
         ttk.Entry(container, textvariable=vars_[slot]).grid(row=row, column=1, sticky="ew")
         btn("Choose…", lambda v=vars_[slot]: browse(v, [("Audio", "*.wav *.mp3 *.ogg *.flac *.m4a *.vsnd_c"), ("All files", "*")]), row, 2)
-    ttk.Checkbutton(container, text="I have permission to copy and use these audio resources.", variable=rights).grid(row=16, column=0, columnspan=3, sticky="w", pady=8)
+    ttk.Checkbutton(container, text="I have permission to copy and use these audio resources.", variable=rights).grid(row=17, column=0, columnspan=3, sticky="w", pady=8)
     messages = queue.Queue()
     busy = False
 
@@ -281,9 +369,9 @@ def main():
                     messagebox.showerror("SoundPack Studio", msg)
         root.after(100, tick)
 
-    btn("Generate pack…", lambda: start(False), 17, 0)
-    btn("Generate + upload", lambda: start(True), 17, 2)
-    ttk.Label(container, textvariable=status, wraplength=780).grid(row=18, column=0, columnspan=3, sticky="w", pady=10)
+    btn("Generate pack…", lambda: start(False), 18, 0)
+    btn("Generate + upload", lambda: start(True), 18, 2)
+    ttk.Label(container, textvariable=status, wraplength=780).grid(row=19, column=0, columnspan=3, sticky="w", pady=10)
     root.after(100, tick)
     root.mainloop()
 
