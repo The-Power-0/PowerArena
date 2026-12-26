@@ -8,6 +8,7 @@ import java.util.*;
 final class MatchDirector {
     private final DirectConfig config;
     private final CompletedLedger[] ledger={new CompletedLedger(),new CompletedLedger()};
+    private final CompletedLedger[] mvpLedger={new CompletedLedger(),new CompletedLedger()};
     private final Set<String> emitted=new HashSet<>();
     private final ArrayDeque<BroadcastFrame.Cue> newCues=new ArrayDeque<>();
     private final Map<String,Integer> counts=new TreeMap<>();
@@ -22,7 +23,7 @@ final class MatchDirector {
     MatchDirector(DirectConfig cfg){config=cfg;}
     private void reset(){
         map=mode=phase=scene=lastOwnScene=lastOwnTeam="";total=pending=lastOwnTotal=-1;lastAt=scoreAt=lastOwnAt=finalAt=-1;featured=null;finalPersonal=false;
-        emitted.clear();newCues.clear();for(CompletedLedger l:ledger)l.clear();
+        emitted.clear();newCues.clear();for(CompletedLedger l:ledger)l.clear();for(CompletedLedger l:mvpLedger)l.clear();
     }
     private void emit(long now,String key,String type,String title,String detail,String sound,int priority,long duration,int slot,int round){
         if(!emitted.add(key))return;
@@ -40,6 +41,9 @@ final class MatchDirector {
         char c=s.timeline.charAt(n-1);return c=='C'?"CT":c=='T'?"T":"";
     }
     void accept(ArenaState s,String nextPhase,String reason,int[][] samples,long now,boolean primaryPacket){
+        accept(s,nextPhase,reason,samples,new int[]{-1,-1},now,primaryPacket);
+    }
+    void accept(ArenaState s,String nextPhase,String reason,int[][] samples,int[] observed,long now,boolean primaryPacket){
         if(s.scene.equals("idle")){if(total>=0)reset();return;}
         if(s.scene.equals("stale_score")){featured=null;return;}
         int next=s.ct+s.t;
@@ -55,7 +59,7 @@ final class MatchDirector {
             return;
         }
         boolean reconnect=primaryPacket&&lastAt>=0&&now-lastAt>15000;
-        if(reconnect){gaps++;pending=-1;featured=null;scoreAt=lastOwnAt=-1;lastOwnScene=lastOwnTeam="";lastOwnTotal=-1;for(CompletedLedger l:ledger)l.clear();}
+        if(reconnect){gaps++;pending=-1;featured=null;scoreAt=lastOwnAt=-1;lastOwnScene=lastOwnTeam="";lastOwnTotal=-1;for(CompletedLedger l:ledger)l.clear();for(CompletedLedger l:mvpLedger)l.clear();}
         if(next>total){
             if(!reconnect&&next==total+1){pending=next;scoreAt=now;}
             else{gaps++;pending=-1;scoreAt=-1;}
@@ -105,11 +109,17 @@ final class MatchDirector {
             }
         }
         capture(samples,next);
+        // Observed paired-player counters are MVP-only and must represent exactly
+        // one increment from a verified adjacent own baseline. Never poison cards.
+        if(!reconnect&&scoreAt>=0&&now-scoreAt<=12000&&observed!=null){
+            for(int i=0;i<slots();i++)if(mvpLedger[i].validatesObservedMvp(next,observed[i]))
+                mvpLedger[i].capture(next,new int[]{-1,-1,-1,observed[i]});
+        }
         // Only a contiguous previous completed-round counter can establish an MVP.
         // A late freeze-time sample still belongs to the completed round, not the new one.
-        if(!reconnect&&next>0&&scoreAt>=0&&now-scoreAt<=12000&&(completed(s)||s.scene.equals("freeze"))){
+        if(!reconnect&&next>0&&scoreAt>=0&&now-scoreAt<=12000&&(completed(s)||s.scene.equals("freeze")||s.scene.equals("spectator"))){
             int mvp=-1,mvpCount=0;
-            for(int i=0;i<slots();i++)if(ledger[i].round()==next&&ledger[i].delta(3)==1){mvp=i;mvpCount++;}
+            for(int i=0;i<slots();i++)if(mvpLedger[i].round()==next&&mvpLedger[i].delta(3)==1){mvp=i;mvpCount++;}
             if(mvpCount>1){if(emitted.add("conflict:"+next))conflicts++;}
             else if(mvpCount==1)emit(now,"mvp:"+next,"mvp",config.names[mvp],"ROUND "+next+"  /  MOST VALUABLE PLAYER",
                 mvp==0?"mvp_primary":"mvp_secondary",90,6500,mvp,next);
@@ -130,7 +140,7 @@ final class MatchDirector {
     private int slots(){return config.shared?2:1;}
     private void capture(int[][] samples,int next){
         if(samples==null)return;
-        for(int i=0;i<slots();i++)ledger[i].capture(next,samples[i]);
+        for(int i=0;i<slots();i++){ledger[i].capture(next,samples[i]);mvpLedger[i].capture(next,samples[i]);}
     }
     static String context(ArenaState s,String phase){
         if(phase.equals("gameover"))return "FINAL SCORE";
