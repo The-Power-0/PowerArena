@@ -12,6 +12,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
@@ -34,19 +35,28 @@ public final class MainActivity extends Activity {
             }
         }
     };
+    // Receiver threads schedule at most one pending UI delivery. Bursts coalesce to
+    // the newest state; round history is recorded at ingress, not by the renderer.
+    private final AtomicBoolean deliveryPending=new AtomicBoolean();
+    private final Runnable delivery=()->{deliveryPending.set(false);renderCurrent();};
+    private void requestDelivery(){if(deliveryPending.compareAndSet(false,true))handler.post(delivery);}
+    private void renderCurrent(){
+        if(!resumed)return;
+        if(showingSettings){updateInfo();return;}
+        if(demo)return;
+        if(server==null)arena.update(ArenaState.idle(),"NO LAN");
+        else if(!"LISTENING".equals(server.status))arena.update(ArenaState.idle(),server.status);
+        else if(testing)arena.update(server.testScene.snapshot(),"TEST MODE");
+        else {ArenaState state=server.engine.snapshot();arena.update(state,state.scene.equals("stale_score")?"SCORE DATA PAUSED":server.engine.receiving(0)?"CONNECTED":"WAITING FOR CS2");}
+    }
     private final Runnable liveTick=new Runnable(){
         public void run(){
             if(!resumed)return;
             long now=SystemClock.elapsedRealtime();
             if(now>=nextNetworkCheck){nextNetworkCheck=now+5000;ensureServer();}
-            if(showingSettings){updateInfo();}
-            else if(!demo){
-                if(server==null)arena.update(ArenaState.idle(),"NO LAN");
-                else if(!"LISTENING".equals(server.status))arena.update(ArenaState.idle(),server.status);
-                else if(testing)arena.update(server.testScene.snapshot(),"TEST MODE");
-                else {ArenaState state=server.engine.snapshot();arena.update(state,state.scene.equals("stale_score")?"SCORE DATA PAUSED":server.engine.receiving(0)?"CONNECTED":"WAITING FOR CS2");}
-            }
-            handler.postDelayed(this,750);
+            // Expiry/reconnect watchdog only; accepted packets deliver immediately.
+            renderCurrent();
+            handler.postDelayed(this,1000);
         }
     };
     @Override public void onCreate(Bundle b){
@@ -88,11 +98,11 @@ public final class MainActivity extends Activity {
         if(server!=null&&("LISTENER ERROR".equals(server.status)||server.testing!=testing))closeServer();
         if(server==null&&!ip.isEmpty()){
             server=new DirectServer(config,ip,DirectConfig.PORT,SystemClock::elapsedRealtime,testing);
-            server.setup(showingSettings?setupKey:"");server.start();
+            server.setup(showingSettings?setupKey:"");server.onChange(this::requestDelivery);server.start();
         }else if(server!=null)server.setup(showingSettings?setupKey:"");
     }
     private void refresh(){
-        handler.removeCallbacks(liveTick);handler.removeCallbacks(demoTick);
+        handler.removeCallbacks(liveTick);handler.removeCallbacks(demoTick);handler.removeCallbacks(delivery);deliveryPending.set(false);
         if(!resumed)return;
         nextNetworkCheck=0;ensureServer();handler.post(liveTick);
         arena.configure(fpsProfile,intensity,diagnostics,demo,testing);arena.running(!showingSettings);
@@ -200,7 +210,7 @@ public final class MainActivity extends Activity {
             "\nOpen the setup page for sanitized receiver diagnostics.\nPrivate LAN only. Links close when you leave settings.");
     }
     @Override protected void onResume(){super.onResume();resumed=true;immersive();refresh();}
-    @Override protected void onPause(){resumed=false;testing=false;handler.removeCallbacks(liveTick);handler.removeCallbacks(demoTick);arena.running(false);closeServer();super.onPause();}
+    @Override protected void onPause(){resumed=false;testing=false;handler.removeCallbacks(liveTick);handler.removeCallbacks(demoTick);handler.removeCallbacks(delivery);deliveryPending.set(false);arena.running(false);closeServer();super.onPause();}
     @Override protected void onDestroy(){closeServer();super.onDestroy();}
     @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)immersive();}
     @Override public boolean onKeyDown(int code,KeyEvent event){

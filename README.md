@@ -6,11 +6,11 @@
 
 LAN-first, cinematic match atmosphere for Counter-Strike 2 — part of the Power ecosystem.
 
-`0.8.3` standalone native Fire TV · Java · optional legacy web receiver
+`0.11.0` standalone native Fire TV · Java · optional legacy web receiver
 
 </div>
 
-## Standalone Fire TV (0.8.3)
+## Standalone Fire TV (0.11.0)
 
 PowerArena turns a spare TV into a dedicated ambient match display: a large score, animated CT/T atmospheres, buy phase, round and match results, halftime, completed-round player cards, and MVP spotlights when an incremental MVP can be established. It is deliberately **not a tactical companion**.
 
@@ -22,7 +22,7 @@ CS2 primary PC   ── authenticated GSI ──┐
 CS2 secondary PC ── authenticated GSI ──┘    receiver + native display
 ```
 
-1. Download the signed 0.8.3 APK from [Releases](https://github.com/The-Power-0/PowerArena/releases) and sideload with `adb install -r PowerArena-v0.8.3.apk`.
+1. Download the signed 0.11.0 APK from [Releases](https://github.com/The-Power-0/PowerArena/releases) and sideload with `adb install -r PowerArena-v0.11.0.apk`.
 2. Open PowerArena. Enter each player's 17-digit SteamID64 and name. Primary drives the match. Enable the secondary card only if both players always play on the same team in the same match. Select **Save / config links**.
 3. On each gaming PC, open the temporary setup URL displayed on the TV in a browser. Download the corresponding primary or secondary configuration. Copy `gamestate_integration_powerarena.cfg` to CS2's `game\csgo\cfg\` folder (Steam → CS2 → Properties → Installed Files → Browse). Leave all other GSI files alone.
 4. Select **Start arena**. Restart CS2 on both PCs. Test in a private match. Keep the app open; it listens only in the foreground. Press Select to open settings and see feed status or try Demo. Low-power mode targets 20 FPS.
@@ -47,6 +47,10 @@ Public bomb-event animations use only the existing round announcement field (`ro
 Download `PowerArena-Lab.bat` from the release and double-click it on either configured Windows PC. It opens a native WinForms panel without external installs. Enable PC animation test on the TV first. The lab locates the existing dedicated GSI configuration, or browse for it. Control all scenes, scores, round, side, maps, both synthetic stat cards and MVP. Auto showcase walks every scene; Stress test sends up to four synthetic requests per second for 30 seconds and reports HTTP successes/failures and response times. It does not measure TV display latency. Leave test mode on the TV to resume live game data.
 
 In TV settings select Auto, 20, 30 or 60 FPS, visual intensity, and an optional diagnostics overlay. Auto starts at 30 and adapts with hysteresis using measured CPU drawing time and frame cadence. Actual delivered FPS may differ from the target; use the diagnostics overlay to test on your hardware.
+
+## Event engine, match timeline and loadouts (0.11.0)
+
+Accepted packets immediately notify the display with bounded coalescing; a low-frequency watchdog handles stale state and reconnects. The round timeline records public CT/T history with gray unknown rounds, and own primary/secondary weapon names are sampled exclusively during the buy phase. To enable both optional subscriptions re-download the dedicated PowerArena cfg from the TV setup page and restart CS2. Existing configs still support the prior scoreboard and stats. The Lab includes loadout selectors and a complete synthetic match. No live ammunition, enemy or spectated-player gear, or other GSI files are used.
 
 ## Verified player stats recovery (0.8.3)
 

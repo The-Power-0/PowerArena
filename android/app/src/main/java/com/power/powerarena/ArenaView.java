@@ -43,6 +43,7 @@ final class ArenaView extends View {
     }
     void running(boolean active){this.active=active;lastFrame=windowStart=0;frames=0;invalidate();}
     void update(ArenaState next,String message){
+        if(message.equals(status)&&next.samePresentation(state))return;
         long now=SystemClock.uptimeMillis();
         boolean sourceChanged=!message.equals(status)||!next.map.equals(state.map)||(next.scene.equals("idle")!=state.scene.equals("idle"));
         boolean sceneChanged=next.id!=state.id||!next.scene.equals(state.scene)||!next.team.equals(state.team)||sourceChanged;
@@ -197,10 +198,29 @@ final class ArenaView extends View {
         text(c,card.stats==null?"WAITING FOR VERIFIED STATS":"LAST COMPLETED ROUND",x+574,y+28,12,MUTED,true,Paint.Align.RIGHT);
         for(int j=0;j<4;j++){
             float px=x+75+j*148;
-            text(c,STAT_LABELS[j],px,y+56,12,MUTED,true,Paint.Align.CENTER);
-            text(c,card.stats==null||card.stats[j]<0?"—":Integer.toString(card.stats[j]),px,y+98,34,INK,true,Paint.Align.CENTER);
-            if(j<3)line(c,0x225b7490,1,x+148*(j+1),y+48,x+148*(j+1),y+108);
+            text(c,STAT_LABELS[j],px,y+49,12,MUTED,true,Paint.Align.CENTER);
+            text(c,card.stats==null||card.stats[j]<0?"—":Integer.toString(card.stats[j]),px,y+77,27,INK,true,Paint.Align.CENTER);
+            if(j<3)line(c,0x225b7490,1,x+148*(j+1),y+40,x+148*(j+1),y+80);
         }
+        line(c,0x335b7490,1,x+16,y+84,x+578,y+84);
+        if(card.loadout!=null){
+            text(c,"BUY PHASE",x+20,y+100,11,MUTED,true,Paint.Align.LEFT);
+            text(c,fit(card.loadout.primary.isEmpty()?"—":card.loadout.primary,19,245),x+112,y+110,19,accent,true,Paint.Align.LEFT);
+            text(c,fit(card.loadout.secondary.isEmpty()?"—":card.loadout.secondary,19,200),x+375,y+110,19,INK,true,Paint.Align.LEFT);
+            // Original abstract slot glyphs, not copied game models or artwork.
+            fill(c,alpha(accent,150),x+90,y+96,x+104,y+100);fill(c,alpha(accent,150),x+90,y+96,x+94,y+108);
+            fill(c,0x90eff5fc,x+353,y+96,x+365,y+100);fill(c,0x90eff5fc,x+353,y+96,x+357,y+108);
+        }else text(c,"LOADOUT — BUY PHASE SNAPSHOT UNAVAILABLE",x+20,y+108,12,MUTED,true,Paint.Align.LEFT);
+    }
+    private void drawTimeline(Canvas c){
+        String history=state.timeline;if(history.isEmpty())return;
+        int n=history.length();float start=166,end=1133,step=(end-start)/n,bar=Math.min(22,step*.83f);
+        text(c,"ROUND HISTORY",42,525,13,MUTED,true,Paint.Align.LEFT);
+        for(int i=0;i<n;i++){
+            char ch=history.charAt(i);int color=ch=='C'?CT:ch=='T'?T:0xff526071;
+            float x=start+i*step;round(c,alpha(color,ch=='?'?120:230),x,515,x+bar,526,Math.min(3,bar*.3f));
+        }
+        text(c,"GRAY: UNKNOWN",1238,525,12,MUTED,true,Paint.Align.RIGHT);
     }
     @Override protected void onDraw(Canvas c){
         super.onDraw(c);c.drawColor(0xff060b15);
@@ -230,7 +250,7 @@ final class ArenaView extends View {
             text(c,scoreOnly?"PLAYED":state.scene.startsWith("match_")?"FINAL":"ROUND",640,217,17,MUTED,true,Paint.Align.CENTER);
             int round=scoreOnly?state.ct+state.t:testing?Math.max(1,state.round):Math.max(1,state.ct+state.t+(finished()?0:1));
             text(c,Integer.toString(round),640,276,51,INK,true,Paint.Align.CENTER);
-            event(c,age,accent);
+            event(c,age,accent);drawTimeline(c);
             for(int i=0;i<state.cards.length;i++)card(c,state.cards[i],i,accent,age);
         }
         text(c,testing?"SIMULATED TEST  •  REAL GSI DISABLED":demo?"SIMULATED DEMO  •  LEFT / RIGHT: SCENE":"LOCAL  •  MATCH ATMOSPHERE",43,686,15,MUTED,true,Paint.Align.LEFT);
@@ -239,7 +259,7 @@ final class ArenaView extends View {
             text(c,String.format(Locale.ROOT,"%.0f FPS / %d TARGET  %.1f ms CPU",measuredFps,governor.target(),drawAverage),
                 1099,32,13,INK,true,Paint.Align.RIGHT);
         }
-        text(c,"SELECT: SETTINGS    v0.8.3",1236,686,15,MUTED,true,Paint.Align.RIGHT);
+        text(c,"SELECT: SETTINGS    v0.11.0",1236,686,15,MUTED,true,Paint.Align.RIGHT);
         c.restore();
         float drawMs=(System.nanoTime()-drawStart)/1000000f;
         float interval=lastFrame==0?0:now-lastFrame;lastFrame=now;

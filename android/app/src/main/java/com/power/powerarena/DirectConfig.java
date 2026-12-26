@@ -31,8 +31,8 @@ final class DirectConfig {
     String cfg(String host,int slot){
         if(!host.matches("[0-9.]+"))throw new IllegalArgumentException("IPv4 required");
         return "\"PowerArena\"\n{\n    \"uri\" \"http://"+host+":"+PORT+"/gsi/"+SLOTS[slot]+"\"\n"+
-            "    \"timeout\" \"1.0\"\n    \"buffer\" \"0.2\"\n    \"throttle\" \"0.5\"\n    \"heartbeat\" \"5.0\"\n"+
+            "    \"timeout\" \"1.0\"\n    \"buffer\" \"0.1\"\n    \"throttle\" \"0.2\"\n    \"heartbeat\" \"5.0\"\n"+
             "    \"auth\"\n    {\n        \"token\" \""+tokens[slot]+"\"\n    }\n"+
-            "    \"data\"\n    {\n        \"provider\" \"1\"\n        \"map\" \"1\"\n        \"round\" \"1\"\n        \"player_id\" \"1\"\n        \"player_match_stats\" \"1\"\n    }\n}\n";
+            "    \"data\"\n    {\n        \"provider\" \"1\"\n        \"map\" \"1\"\n        \"round\" \"1\"\n        \"player_id\" \"1\"\n        \"player_match_stats\" \"1\"\n        \"map_round_wins\" \"1\"\n        \"player_weapons\" \"1\"\n    }\n}\n";
     }
 }

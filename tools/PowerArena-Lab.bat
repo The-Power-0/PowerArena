@@ -149,12 +149,19 @@ $scene=Combo $form 26 224 250 $scenes
 $null=Label $form 'Current scene' 26 200 250 23
 $null=Label $form 'KILLS       DEATHS      ASSISTS      MVP' 26 368 550 23
 $stats=@()
+$null=Label $form 'PRIMARY WEAPON          SECONDARY WEAPON' 515 368 400 23
+$primaries=@('weapon_ak47','weapon_m4a1','weapon_m4a1_silencer','weapon_awp','weapon_ssg08','weapon_famas','weapon_galilar','weapon_mp9','weapon_mac10','none')
+$secondaries=@('weapon_glock','weapon_usp_silencer','weapon_hkp2000','weapon_deagle','weapon_p250','weapon_tec9','weapon_fiveseven','none')
+$kits=@()
 for($i=0;$i -lt 2;$i++){
     $y=400+$i*43
     $null=Label $form "P$($i+1)" 26 $y 35 25
     $row=@()
     for($j=0;$j -lt 4;$j++){$row+=Num $form (64+$j*100) $y 9999 $(if($j -eq 0){18-$i*4}elseif($j -eq 1){9+$i*2}elseif($j -eq 2){5+$i}else{2-$i})}
     $stats+=, $row
+    $a=Combo $form 515 $y 180 $primaries;$b=Combo $form 705 $y 210 $secondaries
+    if($i -eq 1){$a.SelectedIndex=3;$b.SelectedIndex=3}
+    $kits+=,@($a,$b)
 }
 $log=New-Object Windows.Forms.TextBox;$log.Multiline=$true;$log.ReadOnly=$true;$log.ScrollBars='Vertical';$log.BackColor=[Drawing.Color]::FromArgb(9,15,25);$log.ForeColor=[Drawing.Color]::Gainsboro
 Add-Control $form $log 26 536 891 150
@@ -166,7 +173,8 @@ function Send-Lab {
     if($script:pending){return}
     if(!$script:connection){$status.Text='Select a PowerArena GSI config first.';return}
     $v=@();foreach($r in $stats){$a=@();foreach($n in $r){$a+=[int]$n.Value};$v+=,$a}
-    $body=@{scene=[string]$scene.SelectedItem;ct=[int]$ct.Value;t=[int]$ts.Value;round=[int]$round.Value;
+    $kitValues=@();foreach($k in $kits){$kitValues+=,@([string]$k[0].SelectedItem,[string]$k[1].SelectedItem)}
+    $body=@{loadouts=$kitValues;scene=[string]$scene.SelectedItem;ct=[int]$ct.Value;t=[int]$ts.Value;round=[int]$round.Value;
         team=[string]$side.SelectedItem;map=[string]$map.SelectedItem;mvp=$mvp.SelectedIndex;stats=$v;token=$script:connection.token}
     $content=New-Object Net.Http.StringContent(($body|ConvertTo-Json -Depth 6 -Compress),[Text.Encoding]::UTF8,'application/json')
     try{$script:pending=@{task=$client.PostAsync($script:connection.uri,$content);content=$content;watch=[Diagnostics.Stopwatch]::StartNew();scene=$body.scene}}
@@ -184,6 +192,9 @@ $null=Button $form 'Auto showcase' 26 486 150 35 {$script:mode='auto';$script:au
 $null=Button $form 'Stress test (30s)' 188 486 170 35 {$script:mode='stress';$script:autoIndex=0;$script:stressEnd=[datetime]::UtcNow.AddSeconds(30);$script:nextSend=[datetime]::UtcNow;Log 'Stress testing receiver at up to 4 requests/sec.'}
 $null=Button $form 'Stop sequence' 370 486 150 35 {$script:mode='';Log 'Sequence stopped.'}
 $null=Button $form 'Reset to idle' 532 486 150 35 {$script:mode='';$ct.Value=0;$ts.Value=0;$round.Value=1;$mvp.SelectedIndex=0;$scene.SelectedItem='idle';Send-Lab}
+$null=Button $form 'Full match' 694 486 160 35 {
+    $script:mode='match';$script:autoIndex=0;$script:nextSend=[datetime]::UtcNow;Log 'Full synthetic match started.'
+}
 $timer=New-Object Windows.Forms.Timer;$timer.Interval=75
 $timer.Add_Tick({
     if($script:pending -and $script:pending.task.IsCompleted){
@@ -199,6 +210,21 @@ $timer.Add_Tick({
     if($script:pending -or !$script:mode -or [datetime]::UtcNow -lt $script:nextSend){return}
     if($script:mode -eq 'stress' -and [datetime]::UtcNow -ge $script:stressEnd){$script:mode='';Log "Stress complete: $script:sent accepted / $script:failures failed (session totals).";return}
     if($script:mode -eq 'auto' -and $script:autoIndex -ge $scenes.Count){$script:mode='';Log 'Showcase complete.';return}
+    if($script:mode -eq 'match'){
+        # Twenty-one rounds, 13 CT wins and 8 T wins. Step through freeze / live / result.
+        $winners='CCTCTCCTCTCCTCTCCTTCC'
+        $i=$script:autoIndex
+        if($i -eq 0){$ct.Value=0;$ts.Value=0;$round.Value=1;$side.SelectedIndex=0;$scene.SelectedItem='idle'}
+        elseif($i -le $winners.Length*3){
+            $r=[int][Math]::Floor(($i-1)/3);$phase=($i-1)%3;$round.Value=$r+1
+            if($phase -eq 0){$scene.SelectedItem='freeze'}
+            elseif($phase -eq 1){$scene.SelectedItem='live'}
+            elseif($winners[$r] -eq 'C'){$ct.Value++;$scene.SelectedItem='round_win'}
+            else{$ts.Value++;$scene.SelectedItem='round_loss'}
+        }elseif($i -eq ($winners.Length*3+1)){$scene.SelectedItem='match_win'}
+        else{$script:mode='';Log 'Full match complete.';return}
+        $mvp.SelectedIndex=0;$script:autoIndex++;Send-Lab;$script:nextSend=[datetime]::UtcNow.AddMilliseconds(900);return
+    }
     $i=$script:autoIndex%$scenes.Count;$scene.SelectedIndex=$i;$mvp.SelectedIndex=0
     if($script:mode -eq 'auto'){
         $ct.Value=8;$ts.Value=7;$round.Value=16;$side.SelectedIndex=0
@@ -214,7 +240,7 @@ $timer.Add_Tick({
 })
 $form.Add_FormClosed({$timer.Stop();$timer.Dispose();$client.CancelPendingRequests();$client.Dispose()})
 if($env:POWERA_SELFTEST -eq '1'){
-    if($form.Controls.Count -lt 30 -or $stats.Count -ne 2 -or $stats[0].Count -ne 4){throw 'GUI construction failed'}
+    if($form.Controls.Count -lt 30 -or $stats.Count -ne 2 -or $stats[0].Count -ne 4 -or $kits.Count -ne 2){throw 'GUI construction failed'}
     $timer.Dispose();$client.Dispose();$form.Dispose();Write-Host 'Full GUI construction passed.';return
 }
 # Keep GUI accessible even if config missing.

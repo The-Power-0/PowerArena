@@ -22,6 +22,9 @@ final class DirectServer implements AutoCloseable {
     private volatile ServerSocket listener;
     private volatile String setupKey="";
     volatile String status="STARTING";
+    private volatile Runnable changed=()->{};
+    void onChange(Runnable listener){changed=listener==null?()->{}:listener;}
+    private void signal(){if(!closed)changed.run();}
     DirectServer(DirectConfig cfg,String host,int port,DirectEngine.Clock clock){
         this(cfg,host,port,clock,false);
     }
@@ -35,7 +38,7 @@ final class DirectServer implements AutoCloseable {
         try(ServerSocket s=new ServerSocket()){
             listener=s;s.setReuseAddress(true);if(closed)return;
             s.bind(new InetSocketAddress(InetAddress.getByName(host),port),8);
-            status="LISTENING";
+            status="LISTENING";signal();
             while(!closed){
                 Socket c=s.accept();c.setSoTimeout(1500);
                 synchronized(active){
@@ -44,10 +47,10 @@ final class DirectServer implements AutoCloseable {
                 }
                 try{workers.execute(()->handle(c));}catch(RejectedExecutionException e){active.remove(c);c.close();}
             }
-        }catch(IOException e){if(!closed)status="LISTENER ERROR";}finally{if(!closed)status="LISTENER ERROR";}
+        }catch(IOException e){if(!closed)status="LISTENER ERROR";}finally{if(!closed){status="LISTENER ERROR";signal();}}
     }
     @Override public void close(){
-        closed=true;setupKey="";
+        closed=true;setupKey="";changed=()->{};
         ServerSocket s=listener;if(s!=null)try{s.close();}catch(IOException ignored){}
         synchronized(active){for(Socket c:active)try{c.close();}catch(IOException ignored){}active.clear();}
         workers.shutdownNow();
@@ -121,8 +124,8 @@ final class DirectServer implements AutoCloseable {
             if(closed)return;
             if(testing){
                 if(!DirectConfig.equal(config.tokens[slot],payload.optString("token",""))){reply(out,403,null,null);return;}
-                reply(out,testScene.accept(payload,config)?200:400,null,null);
-            }else reply(out,engine.ingest(slot,payload)?200:403,null,null);
+                boolean accepted=testScene.accept(payload,config);if(accepted)signal();reply(out,accepted?200:400,null,null);
+            }else {boolean accepted=engine.ingest(slot,payload);if(accepted)signal();reply(out,accepted?200:403,null,null);}
         }catch(IOException|RuntimeException ignored){}finally{active.remove(c);}
     }
     private static void reply(OutputStream out,int code,String type,String body)throws IOException{

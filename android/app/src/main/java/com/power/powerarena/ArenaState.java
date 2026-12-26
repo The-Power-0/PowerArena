@@ -14,14 +14,29 @@ final class ArenaState {
     final long id;
     final int ct, t, round;
     final Card[] cards;
+    final String timeline;
     ArenaState(String scene, long id, String map, String game, String team, int ct,
                int t, int round, String mvp, Card[] cards) {
+        this(scene,id,map,game,team,ct,t,round,mvp,cards,"");
+    }
+    ArenaState(String scene,long id,String map,String game,String team,int ct,int t,int round,String mvp,Card[] cards,String timeline){
+        this.timeline=timeline;
         this.scene=scene; this.id=id; this.map=map; this.game=game; this.team=team;
         this.ct=ct; this.t=t; this.round=round; this.mvp=mvp; this.cards=cards;
     }
     static final class Card {
-        final String name; final int[] stats;
-        Card(String name,int[] stats) { this.name=name; this.stats=stats; }
+        final String name; final int[] stats; final Loadout loadout;
+        Card(String name,int[] stats) { this(name,stats,null); }
+        Card(String name,int[] stats,Loadout loadout){this.name=name;this.stats=stats;this.loadout=loadout;}
+    }
+    boolean samePresentation(ArenaState b){
+        if(b==null||id!=b.id||ct!=b.ct||t!=b.t||round!=b.round||!scene.equals(b.scene)||!map.equals(b.map)||
+            !game.equals(b.game)||!team.equals(b.team)||!mvp.equals(b.mvp)||!timeline.equals(b.timeline)||cards.length!=b.cards.length)return false;
+        for(int i=0;i<cards.length;i++){
+            Card a=cards[i],c=b.cards[i];
+            if(!a.name.equals(c.name)||!Arrays.equals(a.stats,c.stats)||(a.loadout==null?c.loadout!=null:!a.loadout.same(c.loadout)))return false;
+        }
+        return true;
     }
     static boolean scoreOnly(String scene){return scene.equals("spectator")||scene.equals("stale_score");}
     static ArenaState idle() { return new ArenaState("idle",0,"","","",0,0,0,"",new Card[0]); }
@@ -67,6 +82,6 @@ final class ArenaState {
         if(i==0)return idle();
         if(scenes[i].equals("spectator"))return new ArenaState("spectator",i,"de_mirage","competitive","",8,7,16,"",new Card[0]);
         return new ArenaState(scenes[i],i,"de_mirage","competitive",i>=10?"T":"CT",i==11?9:i>=12?13:9,i==11||i==13?13:7,16,
-                i==9?"Player Two":"",new Card[]{new Card("Player One",new int[]{18,10,4,2}),new Card("Player Two",new int[]{15,11,6,3})});
+                i==9?"Player Two":"",new Card[]{new Card("Player One",new int[]{18,10,4,2},Loadout.of("weapon_m4a1","weapon_usp_silencer")),new Card("Player Two",new int[]{15,11,6,3},Loadout.of("weapon_awp","weapon_deagle"))},"CCTTCTCCCTCTCCTT");
     }
 }

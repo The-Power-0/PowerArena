@@ -67,6 +67,31 @@ public class DirectReceiverTest {
         assertNull(e.snapshot().cards[1].stats);
         assertTrue(e.diagnosticReport().contains("ownMatchStatsFields=2/4"));
     }
+    @Test public void loadoutIsOwnBuyPhaseOnlyAndClearedByResult(){
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        try{
+            JSONObject p=packet(0,"freezetime",2,1,0);
+            JSONObject weapons=new JSONObject("{\"weapon_0\":{\"name\":\"weapon_ak47\",\"ammo_clip\":30},\"weapon_1\":{\"name\":\"weapon_glock\"},\"weapon_2\":{\"name\":\"weapon_flashbang\"}}");
+            p.getJSONObject("player").put("weapons",weapons);e.ingest(0,p);
+            assertEquals("AK-47",e.snapshot().cards[0].loadout.primary);
+            assertEquals("Glock-18",e.snapshot().cards[0].loadout.secondary);
+            JSONObject live=packet(0,"live",2,1,0);
+            live.getJSONObject("player").put("weapons",new JSONObject("{\"weapon_0\":{\"name\":\"weapon_awp\"}}"));
+            e.ingest(0,live);assertEquals("AK-47",e.snapshot().cards[0].loadout.primary);
+            JSONObject other=packet(1,"freezetime",2,1,0);
+            other.getJSONObject("player").put("steamid",cfg.ids[0]).put("weapons",weapons);
+            e.ingest(1,other);assertNull(e.snapshot().cards[1].loadout);
+            e.ingest(0,packet(0,"over",3,1,0));assertNull(e.snapshot().cards[0].loadout);
+            assertEquals("???C",e.snapshot().timeline);
+        }catch(Exception ex){throw new AssertionError(ex);}
+    }
+    @Test public void explicitMapHistoryWorksWithoutOwnIdentity() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        JSONObject p=watching(2,1,"live");
+        p.getJSONObject("map").put("round_wins",new JSONObject("{\"1\":\"ct_win_defuse\",\"2\":\"t_win_elimination\",\"3\":\"ct_win_time\"}"));
+        e.ingest(0,p);assertEquals("CTC",e.snapshot().timeline);
+        assertEquals(0,e.snapshot().cards.length);
+    }
     @Test public void credentialsSpectatorAndStaleFailClosed() throws Exception {
         DirectEngine e=new DirectEngine(cfg,()->now);
         JSONObject wrong=packet(0,"live",1,0,0);wrong.getJSONObject("auth").put("token","bad");
@@ -158,6 +183,7 @@ public class DirectReceiverTest {
     }
     @Test public void realHttpIngressAndConfigurationGate() throws Exception {
         try(DirectServer server=new DirectServer(cfg,"127.0.0.1",0,()->now)){
+            java.util.concurrent.atomic.AtomicInteger deliveries=new java.util.concurrent.atomic.AtomicInteger();server.onChange(deliveries::incrementAndGet);
             server.setup("testcode");server.start();
             for(int i=0;i<100&&!"LISTENING".equals(server.status);i++)Thread.sleep(20);
             assertEquals("LISTENING",server.status);int port=server.boundPort();
@@ -170,7 +196,7 @@ public class DirectReceiverTest {
             server.setup("");c=request(port,"/setup/testcode/primary",null);assertEquals(404,c.getResponseCode());c.disconnect();
             c=request(port,"/setup/testcode/diagnostics",null);assertEquals(404,c.getResponseCode());c.disconnect();
             c=request(port,"/gsi/primary",packet(0,"live",4,2,1).toString());assertEquals(200,c.getResponseCode());c.disconnect();
-            assertEquals(4,server.engine.snapshot().ct);assertNull(server.engine.snapshot().cards[0].stats);
+            assertEquals(4,server.engine.snapshot().ct);assertNull(server.engine.snapshot().cards[0].stats);assertTrue(deliveries.get()>=2);
             c=request(port,"/gsi/secondary",packet(0,"live",4,2,1).toString());assertEquals(403,c.getResponseCode());c.disconnect();
             c=request(port,"/api/v1/state",null);assertEquals(404,c.getResponseCode());c.disconnect();
         }
