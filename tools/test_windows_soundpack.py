@@ -17,6 +17,33 @@ class PackTests(unittest.TestCase):
             f.writeframes(b"\0\0" * 80)
     def tearDown(self):
         self.temp.cleanup()
+    def test_detect_default_steam_installation(self):
+        steam = self.root / "Steam"
+        install = steam / "steamapps" / "common" / "Counter-Strike Global Offensive"
+        (install / "game" / "csgo" / "cfg").mkdir(parents=True)
+        self.assertEqual(s.detect_cs2([steam]), install)
+
+    def test_detect_custom_library_and_install_directory(self):
+        steam = self.root / "Steam"
+        library = self.root / "Games and Apps"
+        (steam / "steamapps").mkdir(parents=True)
+        escaped = str(library).replace("\\", "\\\\")
+        (steam / "steamapps" / "libraryfolders.vdf").write_text(
+            '"libraryfolders" { "1" { "path" "' + escaped + '" } }', encoding="utf-8")
+        install = library / "steamapps" / "common" / "CS2 Custom"
+        (install / "game" / "csgo" / "cfg").mkdir(parents=True)
+        (library / "steamapps" / "appmanifest_730.acf").write_text(
+            '"AppState" { "installdir" "CS2 Custom" }', encoding="utf-8")
+        self.assertEqual(s.detect_cs2([steam]), install)
+
+    def test_detect_missing_or_invalid_manifest(self):
+        steam = self.root / "Steam"
+        (steam / "steamapps").mkdir(parents=True)
+        (steam / "steamapps" / "appmanifest_730.acf").write_text(
+            '"AppState" { "installdir" "../untrusted" }', encoding="utf-8")
+        self.assertIsNone(s.detect_cs2([steam]))
+        self.assertIsNone(s.detect_cs2([]))
+
     def test_pack(self):
         with zipfile.ZipFile(io.BytesIO(s.build_pack({"ct_win": self.wav}))) as z:
             self.assertEqual(z.namelist(), ["format.txt", "ct_win.wav"])
