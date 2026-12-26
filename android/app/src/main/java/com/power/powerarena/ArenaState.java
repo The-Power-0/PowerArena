@@ -9,7 +9,7 @@ import java.util.Set;
 final class ArenaState {
     static final Set<String> SCENES = new HashSet<>(Arrays.asList(
             "idle","warmup","freeze","live","round_win","round_loss","round_over",
-            "intermission","match_win","match_loss","match_draw","bomb_planted","bomb_defused","bomb_exploded"));
+            "intermission","match_win","match_loss","match_draw","bomb_planted","bomb_defused","bomb_exploded","spectator"));
     final String scene, map, game, team, mvp;
     final long id;
     final int ct, t, round;
@@ -44,6 +44,7 @@ final class ArenaState {
         if(!SCENES.contains(scene)) throw new IllegalArgumentException("Unknown scene");
         if(scene.equals("idle")) return idle();
         JSONObject score=o.getJSONObject("score");
+        if(scene.equals("spectator"))return new ArenaState(scene,o.getLong("scene_id"),label(o,"map",48),label(o,"game_mode",24),"",value(score,"CT",250),value(score,"T",250),value(o,"round",250),"",new Card[0]);
         String team=o.optString("team");
         if(!team.equals("CT") && !team.equals("T")) throw new IllegalArgumentException("Invalid side");
         JSONArray players=o.optJSONArray("players");
@@ -58,11 +59,12 @@ final class ArenaState {
         return new ArenaState(scene,o.getLong("scene_id"),label(o,"map",48),label(o,"game_mode",24),
                 team,value(score,"CT",250),value(score,"T",250),value(o,"round",250),mvp,cards);
     }
-    static final String[] DEMO_SCENES={"idle","warmup","freeze","live","bomb_planted","bomb_defused","bomb_exploded","round_win","round_loss","round_win","intermission","match_win","match_loss","match_draw"};
+    static final String[] DEMO_SCENES={"idle","warmup","freeze","live","bomb_planted","bomb_defused","bomb_exploded","round_win","round_loss","round_win","intermission","match_win","match_loss","match_draw","spectator"};
     static ArenaState demo(int index){
         String[] scenes=DEMO_SCENES;
         int i=((index%scenes.length)+scenes.length)%scenes.length;
         if(i==0)return idle();
+        if(scenes[i].equals("spectator"))return new ArenaState("spectator",i,"de_mirage","competitive","",8,7,16,"",new Card[0]);
         return new ArenaState(scenes[i],i,"de_mirage","competitive",i>=10?"T":"CT",i==11?9:i>=12?13:9,i==11||i==13?13:7,16,
                 i==9?"Player Two":"",new Card[]{new Card("Player One",new int[]{18,10,4,2}),new Card("Player Two",new int[]{15,11,6,3})});
     }

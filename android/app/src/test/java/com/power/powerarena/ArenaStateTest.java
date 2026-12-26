@@ -18,6 +18,10 @@ public class ArenaStateTest {
         ArenaState s=ArenaState.parse(sample("live","competitive_conservative"));
         assertEquals("",s.mvp);
     }
+    @Test public void spectatorProjectionStripsAllPlayerData() throws Exception {
+        ArenaState s=ArenaState.parse(sample("spectator","competitive_conservative"));
+        assertEquals("",s.team);assertEquals("",s.mvp);assertEquals(0,s.cards.length);assertEquals(9,s.ct);
+    }
     @Test public void idleClearsState() throws Exception {
         ArenaState s=ArenaState.parse(sample("idle","competitive_conservative"));
         assertEquals(0,s.cards.length);assertEquals(0,s.ct);

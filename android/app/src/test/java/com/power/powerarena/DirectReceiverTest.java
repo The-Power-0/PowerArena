@@ -43,8 +43,47 @@ public class DirectReceiverTest {
         assertFalse(e.ingest(0,wrong));assertEquals("idle",e.snapshot().scene);
         e.ingest(0,packet(0,"live",1,0,0));assertEquals("live",e.snapshot().scene);
         JSONObject spectating=packet(0,"live",1,0,0);spectating.getJSONObject("player").put("steamid",cfg.ids[1]);
-        assertTrue(e.ingest(0,spectating));assertEquals("idle",e.snapshot().scene);
+        assertTrue(e.ingest(0,spectating));assertEquals("spectator",e.snapshot().scene);
         e.ingest(0,packet(0,"live",1,0,0));now+=15001;assertEquals("idle",e.snapshot().scene);
+    }
+    private JSONObject watching(int ct,int t,String phase) throws Exception {
+        JSONObject p=packet(0,phase,ct,t,99);
+        p.getJSONObject("player").put("steamid",cfg.ids[1]).put("team","T");
+        p.getJSONObject("round").put("bomb","planted");
+        return p;
+    }
+    @Test public void spectatorContinuesOnlyPublicScoreThenRecovers() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        e.ingest(0,packet(0,"over",8,7,1));
+        e.ingest(1,packet(1,"over",8,7,1));
+        assertNotNull(e.snapshot().cards[0].stats);
+        JSONObject withoutRound=watching(8,7,"live");withoutRound.remove("round");e.ingest(0,withoutRound);
+        ArenaState s=e.snapshot();
+        assertEquals("spectator",s.scene);assertEquals("",s.team);assertEquals("",s.mvp);
+        assertEquals(0,s.cards.length);assertEquals(8,s.ct);assertEquals(7,s.t);
+        e.ingest(1,packet(1,"over",9,7,2));
+        e.ingest(0,watching(9,7,"over"));s=e.snapshot();
+        assertEquals("spectator",s.scene);assertEquals(9,s.ct);assertEquals(0,s.cards.length);
+        e.ingest(0,packet(0,"freezetime",9,7,1));s=e.snapshot();
+        assertEquals("freeze",s.scene);assertEquals("CT",s.team);assertNull(s.cards[0].stats);
+        assertNull(s.cards[1].stats);assertEquals("",s.mvp);
+    }
+    @Test public void scoreOnlyCannotStartMatchOrSurviveMenuGapOrReset() throws Exception {
+        DirectEngine e=new DirectEngine(cfg,()->now);
+        e.ingest(0,watching(8,7,"live"));assertEquals("idle",e.snapshot().scene);
+        e.ingest(0,packet(0,"live",8,7,0));
+        JSONObject changed=watching(8,7,"live");changed.getJSONObject("map").put("name","de_nuke");
+        e.ingest(0,changed);assertEquals("idle",e.snapshot().scene);
+        e.ingest(0,packet(0,"live",8,7,0));
+        JSONObject menu=watching(8,7,"live");menu.getJSONObject("player").put("activity","menu");
+        e.ingest(0,menu);assertEquals("idle",e.snapshot().scene);
+        e.ingest(0,watching(8,7,"live"));assertEquals("idle",e.snapshot().scene);
+        e.ingest(0,packet(0,"live",8,7,0));e.ingest(0,watching(8,7,"live"));
+        now+=15001;assertEquals("idle",e.snapshot().scene);
+        e.ingest(0,watching(8,7,"live"));assertEquals("idle",e.snapshot().scene);
+        e.ingest(0,packet(0,"live",8,7,0));
+        JSONObject reset=watching(0,0,"live");reset.getJSONObject("provider").put("timestamp",1020);
+        e.ingest(0,reset);assertEquals("idle",e.snapshot().scene);
     }
     @Test public void secondaryRequiresMatchingRoundAndOptIn() throws Exception {
         DirectEngine e=new DirectEngine(cfg,()->now);
@@ -94,7 +133,8 @@ public class DirectReceiverTest {
         TestScene test=new TestScene();
         for(String scene:ArenaState.SCENES){
             assertTrue(test.accept(testPayload(scene),cfg));
-            ArenaState s=test.snapshot();assertEquals(scene,s.scene);assertEquals(16,s.round);assertEquals("T",s.team);
+            ArenaState s=test.snapshot();assertEquals(scene,s.scene);assertEquals(16,s.round);assertEquals(scene.equals("spectator")?"":"T",s.team);
+            if(scene.equals("spectator")){assertEquals(0,s.cards.length);assertEquals("",s.mvp);}
         }
         long id=test.snapshot().id;assertTrue(test.accept(testPayload("bomb_planted"),cfg));
         assertTrue(test.snapshot().id>id);assertEquals("",test.snapshot().mvp);

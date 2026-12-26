@@ -13,7 +13,7 @@ final class HypeTracker {
     private static boolean completed(ArenaState s){return s.scene.startsWith("round_")||s.scene.startsWith("match_")||
         s.scene.equals("bomb_defused")||s.scene.equals("bomb_exploded");}
     String update(ArenaState s,String source){
-        if(s.scene.equals("idle")||s.scene.equals("warmup")){reset();return "";}
+        if(s.scene.equals("idle")||s.scene.equals("warmup")||s.scene.equals("spectator")||s.team.isEmpty()){reset();return "";}
         int total=s.ct+s.t,us=s.team.equals("CT")?s.ct:s.t,them=s.team.equals("CT")?s.t:s.ct;
         if(!map.equals(s.map)||!game.equals(s.game)||!team.equals(s.team)||!mode.equals(source)||
             total<rounds||us<own||them<other||total>rounds+1){reset();}

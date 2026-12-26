@@ -29,7 +29,8 @@ final class TestScene {
             }
             boolean finished=scene.startsWith("round_")||scene.startsWith("match_")||scene.equals("intermission")||
                 scene.equals("bomb_defused")||scene.equals("bomb_exploded");
-            state=new ArenaState(scene,++serial,map,"competitive",team,ct,t,round,finished&&mvp>0?cfg.names[mvp-1]:"",cards);
+            state=scene.equals("spectator")?new ArenaState(scene,++serial,map,"competitive","",ct,t,round,"",new ArenaState.Card[0]):
+                new ArenaState(scene,++serial,map,"competitive",team,ct,t,round,finished&&mvp>0?cfg.names[mvp-1]:"",cards);
             return true;
         }catch(Exception e){return false;}
     }

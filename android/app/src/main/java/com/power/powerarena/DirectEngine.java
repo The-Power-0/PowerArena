@@ -33,18 +33,28 @@ final class DirectEngine {
             map=m;mode=mo;phase=p;roundPhase=rp;this.team=team;this.winner=winner;this.bomb=bomb;round=r;this.ct=ct;this.t=t;this.stats=stats;
         }
         int total(){return ct+t;}
-        boolean done(){return phase.equals("gameover")||one(phase,"live","intermission")&&roundPhase.equals("over");}
+        boolean scoreOnly(){return team.isEmpty();}
+        boolean done(){return !scoreOnly()&&(phase.equals("gameover")||one(phase,"live","intermission")&&roundPhase.equals("over"));}
         boolean sameMatch(Frame b){return b!=null&&map.equals(b.map)&&mode.equals(b.mode);}
         boolean sameRound(Frame b){return sameMatch(b)&&round==b.round&&ct==b.ct&&t==b.t&&team.equals(b.team);}
     }
-    private Frame project(JSONObject raw,String id){
+    private Frame project(JSONObject raw,String id,Frame prior,boolean primary){
         JSONObject p=obj(raw,"player"),m=obj(raw,"map"),r=obj(raw,"round");
         String team=str(p,"team"), map=str(m,"name"),mode=str(m,"mode"),phase=str(m,"phase"),rp=str(r,"phase");
-        if(!id.equals(str(p,"steamid"))||!one(team,"CT","T")||!str(p,"activity").equals("playing"))return null;
+        String activity=str(p,"activity");
+        boolean own=id.equals(str(p,"steamid"))&&one(team,"CT","T")&&activity.equals("playing");
         int rn=(int)number(m,"round",0,250),ct=(int)number(obj(m,"team_ct"),"score",0,250),t=(int)number(obj(m,"team_t"),"score",0,250);
         if(!map.matches("[a-zA-Z0-9_]{1,48}")||!one(mode,"competitive","premier","casual","scrimcomp2v2","wingman")||
-            !one(phase,"live","intermission","gameover","warmup")||rn<0||ct<0||t<0||
-            phase.equals("live")&&!one(rp,"freezetime","live","over"))return null;
+            !one(phase,"live","intermission","gameover","warmup")||rn<0||ct<0||t<0)return null;
+        if(!own||phase.equals("live")&&!one(rp,"freezetime","live","over")){
+            // Scoreboard only, from an authenticated primary that was already in this match.
+            // No watched identity, watched side, objective, individual stats or phase timer.
+            if(!primary||prior==null||!one(activity,"playing","spectating")||
+                !map.equals(prior.map)||!mode.equals(prior.mode)||phase.equals("warmup")||
+                prior.phase.equals("warmup")||prior.phase.equals("gameover")&&!phase.equals("gameover")||
+                rn<prior.round||ct+t<prior.total())return null;
+            return new Frame(map,mode,phase,"","","","",rn,ct,t,null);
+        }
         String winner=rp.equals("over")?str(r,"win_team"):"";
         int[] stats=null;
         if(phase.equals("gameover")||one(phase,"live","intermission")&&rp.equals("over")){
@@ -69,9 +79,10 @@ final class DirectEngine {
         if(number(provider,"appid",730,730)!=730||!config.ids[slot].equals(str(provider,"steamid"))||stamp<0)return false;
         long now=clock.now();
         if(stamp<stamps[slot])return false;
-        Frame f=project(raw,config.ids[slot]),old=fresh(slot,now)?frames[slot]:null;
+        Frame old=fresh(slot,now)?frames[slot]:null;
+        Frame f=project(raw,config.ids[slot],old,slot==0);
         stamps[slot]=stamp;received[slot]=now;
-        if(old==null||f==null||!old.sameMatch(f)||f.total()<old.total()||f.round<old.round||
+        if(old==null||f==null||!old.sameMatch(f)||old.scoreOnly()!=f.scoreOnly()||f.total()<old.total()||f.round<old.round||
             f.phase.equals("warmup")&&!old.phase.equals("warmup")){
             completed[slot]=null;earned[slot]=false;
             if(slot==0){clearCards();if(frames[0]!=null){completed[1]=null;earned[1]=false;}}
@@ -102,7 +113,8 @@ final class DirectEngine {
         if(f==null){clearCards();if(frames[0]!=null){frames[0]=null;completed[0]=null;earned[0]=false;completed[1]=null;earned[1]=false;}}
         String scene="idle";
         if(f!=null){
-            if(f.phase.equals("warmup"))scene="warmup";
+            if(f.scoreOnly())scene="spectator";
+            else if(f.phase.equals("warmup"))scene="warmup";
             else if(f.phase.equals("gameover")){
                 int own=f.team.equals("CT")?f.ct:f.t,other=f.team.equals("CT")?f.t:f.ct;
                 scene=own>other?"match_win":own<other?"match_loss":"match_draw";
@@ -117,6 +129,7 @@ final class DirectEngine {
         String key=scene+(f==null?"":":"+f.map+":"+f.mode+":"+f.total()+":"+f.team)+":"+name;
         if(!key.equals(previous)){sceneId++;previous=key;}
         if(f==null)return new ArenaState("idle",sceneId,"","","",0,0,0,"",new ArenaState.Card[0]);
+        if(f.scoreOnly())return new ArenaState("spectator",sceneId,f.map,f.mode,"",f.ct,f.t,f.round,"",new ArenaState.Card[0]);
         ArenaState.Card[] out=new ArenaState.Card[2];
         for(int i=0;i<2;i++)out[i]=new ArenaState.Card(config.names[i],scene.equals("warmup")||cards[i]==null?null:cards[i].clone());
         return new ArenaState(scene,sceneId,f.map,f.mode,f.team,f.ct,f.t,f.round,name,out);
