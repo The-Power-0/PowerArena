@@ -41,6 +41,10 @@ def main():
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.on("console", lambda msg: errors.append(msg.text) if msg.type=="error" else None)
                 page.goto(origin + "/?demo=1")
+                logo = page.locator(".brand img")
+                expect(logo).to_be_visible()
+                assert logo.evaluate("(img) => img.complete && img.naturalWidth > 0")
+
                 for scene, expected in [
                     ("warmup","WARMUP"), ("freeze","GET READY"), ("live","IN THE ARENA"),
                     ("round_win","ROUND WON"), ("round_loss","ROUND LOST"),
@@ -54,6 +58,9 @@ def main():
                         assert page.locator("#mvp").is_visible()
                     if scene == "idle":
                         assert not page.locator("#scoreboard").is_visible()
+                        assert "wordmark.svg" in page.locator("#headline").evaluate(
+                            "(element) => getComputedStyle(element).backgroundImage")
+
                 page.locator('[data-demo="live"]').click()
                 expect(page.locator("#headline")).to_have_text("IN THE ARENA", timeout=5000)
                 for selector in ["header",".center",".scoreboard",".player-row","footer"]:

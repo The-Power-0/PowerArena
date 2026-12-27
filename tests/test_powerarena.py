@@ -251,6 +251,17 @@ class HTTPTests(unittest.TestCase):
         for text in (b"SECRET",b"token",b"steamid",b"health"):
             self.assertNotIn(text,body)
 
+    def test_official_branding_assets(self):
+        from pathlib import Path
+        base = Path(__file__).resolve().parents[1] / "assets" / "branding"
+        for url, name in (("/favicon.svg", "PowerArena-Monogram.svg"),
+                          ("/wordmark.svg", "PowerArena-Wordmark.svg")):
+            status, body, headers = self.request("GET", url)
+            self.assertEqual(status, 200)
+            self.assertIn(("Content-Type", "image/svg+xml"), headers)
+            self.assertEqual(body, (base / name).read_bytes())
+        self.assertIn(b'src="/wordmark.svg"', self.request("GET", "/")[1])
+
     def test_unauthorized_bad_source_malformed_body(self):
         p=packet()
         p["auth"]["token"]="wrong"

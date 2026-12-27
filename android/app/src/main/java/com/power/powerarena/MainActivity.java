@@ -139,7 +139,12 @@ public final class MainActivity extends Activity {
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(36),dp(18),dp(36),dp(24));root.setBackgroundColor(0xff0b1424);
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(root);
-        root.addView(label("PowerArena  /  Direct CS2 receiver",26));
+        ImageView brand=new ImageView(this);
+        brand.setImageResource(R.drawable.arena_wordmark);
+        brand.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        brand.setContentDescription("PowerArena");
+        root.addView(brand,new LinearLayout.LayoutParams(dp(220),dp(55)));
+        root.addView(label("Direct CS2 receiver",22));
         root.addView(label("No server required. Enter your SteamID64 values, save, then download each PC’s config from the address below. Keep this screen open during downloads.",15));
         EditText[] names=new EditText[2],ids=new EditText[2];
         for(int i=0;i<2;i++){

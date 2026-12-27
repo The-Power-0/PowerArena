@@ -1,16 +1,20 @@
 <div align="center">
 
-# ⚡ PowerArena
+<img src="assets/branding/PowerArena-Wordmark.svg" alt="PowerArena" width="520" />
+
+# PowerArena
 
 **Make your game room feel like an esports arena.**
 
 LAN-first, cinematic match atmosphere for Counter-Strike 2 — part of the Power ecosystem.
 
-`0.14.1` standalone native Fire TV · Java · optional legacy web receiver
+`0.14.2` standalone native Fire TV · Java · optional legacy web receiver
 
 </div>
 
-## Standalone Fire TV (0.14.1)
+[Official monogram (SVG)](assets/branding/PowerArena-Monogram.svg) · [Official wordmark (SVG)](assets/branding/PowerArena-Wordmark.svg)
+
+## Standalone Fire TV (0.14.2)
 
 PowerArena turns a spare TV into a dedicated ambient match display: a large score, animated CT/T atmospheres, buy phase, round and match results, halftime, completed-round player cards, and MVP spotlights when an incremental MVP can be established. It is deliberately **not a tactical companion**.
 
@@ -22,7 +26,7 @@ CS2 primary PC   ── authenticated GSI ──┐
 CS2 secondary PC ── authenticated GSI ──┘    receiver + native display
 ```
 
-1. Download the signed 0.14.1 APK from [Releases](https://github.com/The-Power-0/PowerArena/releases) and sideload with `adb install -r PowerArena-v0.14.1.apk`.
+1. Download the signed 0.14.2 APK from [Releases](https://github.com/The-Power-0/PowerArena/releases) and sideload with `adb install -r PowerArena-v0.14.2.apk`.
 2. Open PowerArena. Enter each player's 17-digit SteamID64 and name. Primary drives the match. Enable the secondary card only if both players always play on the same team in the same match. Select **Save / config links**.
 3. On each gaming PC, open the temporary setup URL displayed on the TV in a browser. Download the corresponding primary or secondary configuration. Copy `gamestate_integration_powerarena.cfg` to CS2's `game\csgo\cfg\` folder (Steam → CS2 → Properties → Installed Files → Browse). Leave all other GSI files alone.
 4. Select **Start arena**. Restart CS2 on both PCs. Test in a private match. Keep the app open; it listens only in the foreground. Press Select to open settings and see feed status or try Demo. Low-power mode targets 20 FPS.
@@ -223,7 +227,7 @@ Keep the private signing backup safe to enable future in-place updates. Do not i
 
 ## Sound Studio v2 (0.14.0)
 
-Open the standalone [SoundPack v2 generator](tools/PowerArena-SoundPack.html) locally in Chrome or Edge. Select the entire organized folder containing manifest.json, events, voices and pending, confirm rights and generate a v2 .powerpack. Open Settings on Fire TV, visit its temporary setup URL, select Sound Studio and import. V1 packs are not supported. The app includes no media assets.
+Open the standalone [SoundPack v2 generator](tools/PowerArena-SoundPack.html) locally in Chrome or Edge. Select the entire organized folder containing manifest.json, events, voices and pending, confirm rights and generate a v2 .powerpack. Open Settings on Fire TV, visit its temporary setup URL, select Sound Studio and import. V1 packs are not supported. The app includes no bundled game audio or game media.
 
 Faction-specific shuffled voice pools, preferred agents, three volume controls, local loudness analysis, playback priorities, clip search and preview, and 128 MiB streamed uploads. Pending non-GSI cues are preview-only. See [the v2 format and playback policy](docs/SOUND_STUDIO_V2.md).
 

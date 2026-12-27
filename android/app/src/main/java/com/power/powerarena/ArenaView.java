@@ -10,6 +10,8 @@ import java.util.Locale;
 final class ArenaView extends View {
     private static final int CT=0xff66b9ff,T=0xffffae55,INK=0xffeff5fc,MUTED=0xff97a9bc;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint logoPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+    private final Bitmap wordmark;
     private final Path path=new Path();
     private static final String[] STAT_LABELS={"KILLS","DEATHS","ASSISTS","MVP"};
     private final RectF rect=new RectF();
@@ -36,6 +38,7 @@ final class ArenaView extends View {
     private int shade=0xff568de4,oldShade=shade,oldCt,oldT;
     private Shader glow=makeGlow(shade);
     ArenaView(Context c){super(c);setFocusable(true);setFocusableInTouchMode(true);
+        wordmark=BitmapFactory.decodeResource(getResources(),R.drawable.arena_wordmark);
         setContentDescription("PowerArena match display. Press select for settings.");}
     void configure(String profile,int intensity,boolean diagnostics,boolean demo,boolean testing){
         governor.configure(profile);this.intensity=Math.max(0,Math.min(2,intensity));this.diagnostics=diagnostics;
@@ -108,6 +111,11 @@ final class ArenaView extends View {
     private void stroke(int color,float width){p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(width);p.setColor(color);}
     private void line(Canvas c,int color,float width,float x,float y,float x2,float y2){stroke(color,width);c.drawLine(x,y,x2,y2,p);}
     private void round(Canvas c,int color,float l,float t,float r,float b,float radius){solid(color);rect.set(l,t,r,b);c.drawRoundRect(rect,radius,radius,p);}
+    private void brand(Canvas c,float x,float y,float width){
+        if(wordmark==null)return;
+        float height=width*wordmark.getHeight()/wordmark.getWidth();
+        rect.set(x,y,x+width,y+height);c.drawBitmap(wordmark,null,rect,logoPaint);
+    }
     private void text(Canvas c,String value,float x,float y,float size,int col,boolean heavy,Paint.Align align){
         solid(col);p.setTextSize(size);p.setTypeface(heavy?bold:normal);p.setTextAlign(align);c.drawText(value,x,y,p);
     }
@@ -312,14 +320,14 @@ final class ArenaView extends View {
         BroadcastFrame.Cue cue=activeCue();
         if(cue!=null)age=Math.max(0f,(SystemClock.elapsedRealtime()-cue.at)/1000f);
         int accent=mix(oldShade,shade,ease(age/.65f));atmosphere(c,time,age,accent,cue);
-        fill(c,accent,43,30,49,66);text(c,"POWERARENA",62,59,30,INK,true,Paint.Align.LEFT);
+        brand(c,42,22,218);
         if(!state.map.isEmpty())text(c,fit(BroadcastPresentation.mapName(state.map)+"  /  "+state.game.toUpperCase(Locale.ROOT),21,640),640,58,21,INK,true,Paint.Align.CENTER);
         text(c,status,1234,58,18,testing?0xffffc066:status.equals("CONNECTED")?0xff77dba8:MUTED,true,Paint.Align.RIGHT);
         line(c,0x335b7490,1,42,78,1238,78);
         if(state.scene.equals("idle")){
             float breath=(float)Math.sin(time*.8f);
             stroke(alpha(accent,43),2);c.drawCircle(640,347,164+breath*6,p);c.drawCircle(640,347,204+breath*6,p);
-            text(c,"POWERARENA",640,346,104,INK,true,Paint.Align.CENTER);
+            brand(c,375,230,530);
             text(c,testing?"AWAITING PC TEST COMMAND":demo?"DEMO MODE":"AWAITING MATCH",640,400,28,accent,true,Paint.Align.CENTER);
             text(c,testing?"Run PowerArena-Lab.bat on a configured PC":"Select to open settings",640,447,20,MUTED,false,Paint.Align.CENTER);
         }else{

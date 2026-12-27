@@ -14,6 +14,7 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/wordmark.svg": ("wordmark.svg", "image/svg+xml"),
 }
 
 
