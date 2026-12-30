@@ -236,3 +236,9 @@ Faction-specific shuffled voice pools, preferred agents, three volume controls, 
 PowerArena now separates GSI ingress, authenticated public match state, completed-round player cards, production cues and rendering. Confirmed events control the lower-third graphics and the existing Sound Studio. The scoreboard remembers verified history during missing player views and labels last-verified personal statistics by completed round. It suppresses out-of-order rollbacks and historical celebration replay.
 
 Open the existing temporary TV Settings URL and select **GSI Event Laboratory** for the sanitized receiver report. See [the production engine research, reliability matrix and architecture](docs/BROADCAST_ENGINE.md). Actual Fire TV and two-PC live matchmaking validation are still required.
+
+## License and attribution
+
+The copyrightable project-authored software contributions are offered under [GPL-3.0-only](LICENSE). Third-party materials retain their own terms. See [NOTICE](NOTICE), [third-party notices](THIRD_PARTY_NOTICES.md), [asset provenance](ASSET_PROVENANCE.md), [project identity](TRADEMARKS.md), and [contribution guidance](CONTRIBUTING.md). This license does not grant rights to the games, their assets, third-party trademarks or material the project does not own. See the [family licensing policy](https://github.com/The-Power-0/The-Power-0/blob/main/LICENSING.md).
+
+Future signed release assets will include the license and provenance notices alongside the APK; obtain exact corresponding source from the release tag. Keep these notices with redistributed binaries, and review the actual release package for third-party licensing obligations.

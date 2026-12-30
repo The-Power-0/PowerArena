@@ -74,7 +74,8 @@ jobs:
           cp signer.txt dist/
           cp tools/PowerArena-Test.bat tools/PowerArena-Lab.bat tools/PowerArena-SoundPack.html dist/
           cp assets/branding/*.svg dist/
-          (cd dist && sha256sum *.apk *.bat *.html *.svg > SHA256SUMS)
+          cp LICENSE NOTICE THIRD_PARTY_NOTICES.md ASSET_PROVENANCE.md TRADEMARKS.md dist/
+          (cd dist && sha256sum *.apk *.bat *.html *.svg LICENSE NOTICE THIRD_PARTY_NOTICES.md ASSET_PROVENANCE.md TRADEMARKS.md > SHA256SUMS)
       - name: Remove signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/powerarena.p12"
